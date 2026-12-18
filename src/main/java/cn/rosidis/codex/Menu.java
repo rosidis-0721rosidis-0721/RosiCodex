@@ -20,9 +20,11 @@ import java.util.function.Consumer;
 
 final class Menu implements Listener {
     private final RosiCodex app;
+    private final NativeSearch search;
 
     Menu(RosiCodex app) {
         this.app = app;
+        this.search = new NativeSearch(app);
     }
 
     private static Component text(String s, NamedTextColor c) {
@@ -320,45 +322,12 @@ final class Menu implements Listener {
             return;
         }
         if (e.price().isEmpty() || !ready(p)) return;
-        var at = p.getLocation();
-        UUID world = at.getWorld().getUID();
-        var catalog = app.catalog;
         p.closeInventory();
-        int fromX = at.getBlockX(), fromZ = at.getBlockZ();
-        p.sendMessage("正在检索本世界的遗迹记录……");
-        app.getServer()
-                .getAsyncScheduler()
-                .runNow(
-                        app,
-                        t -> {
-                            var found = app.archive.nearest(world, e.id(), fromX, fromZ);
-                            p.getScheduler()
-                                    .run(
-                                            app,
-                                            task -> {
-                                                if (!p.isOnline()
-                                                        || !p.getWorld().getUID().equals(world)
-                                                        || catalog != app.catalog) return;
-                                                if (found == null) {
-                                                    p.sendMessage("本世界尚未记录该遗迹，未扣费。");
-                                                    return;
-                                                }
-                                                if (found.contains(
-                                                        p.getLocation().getBlockX(),
-                                                        p.getLocation().getBlockY(),
-                                                        p.getLocation().getBlockZ())) {
-                                                    p.sendMessage("你已在最近的这处遗迹内，未扣费。");
-                                                    return;
-                                                }
-                                                if (p.getOpenInventory().getTopInventory().getType()
-                                                        != InventoryType.CRAFTING) return;
-                                                quote(p, e, found, route);
-                                            },
-                                            null);
-                        });
+        search.begin(p, e, offer -> quote(p, e, offer, route));
     }
 
-    private void quote(Player p, Catalog.Entry e, Archive.Site site, Route route) {
+    private void quote(Player p, Catalog.Entry e, NativeSearch.Offer offer, Route route) {
+        var site = offer.target();
         var v = new View(p, app.catalog, "确认寻迹 · " + e.name());
         long deadline = System.currentTimeMillis() + 30000;
         int slot = 10;
@@ -377,7 +346,12 @@ final class Menu implements Listener {
                 e.icon(),
                 e.name(),
                 AQUA,
-                List.of("本世界已记录的最近一处", "可能已被探索或拆除，不保证有剩余物资", "提供范围中心坐标，不传送，不自动解锁", "30 秒内有效"),
+                List.of(
+                        offer.nativePoint() ? "原版定位 · 含未探索区域" : "本世界已登记的遗迹",
+                        "距查询点约 " + offer.blocks() + " 格（水平距离）",
+                        "可能已被探索或拆除，不保证有剩余物资",
+                        "仅提供坐标，不传送，不自动解锁",
+                        "报价有效 30 秒，移动到其他方块需重新查询"),
                 null);
         v.put(
                 30,
@@ -403,7 +377,11 @@ final class Menu implements Listener {
                     }
                     if (!ready(q)) return;
                     var l = q.getLocation();
-                    if (site.contains(l.getBlockX(), l.getBlockY(), l.getBlockZ())) {
+                    if (!offer.validAt(l.getWorld().getUID(), l.getBlockX(), l.getBlockZ())) {
+                        q.sendMessage("位置已变，请从当前位置重新寻迹，未扣费。");
+                        return;
+                    }
+                    if (search.inside(q, e) || offer.atTarget()) {
                         q.sendMessage("已到达遗迹，未扣费。");
                         return;
                     }
@@ -419,9 +397,9 @@ final class Menu implements Listener {
                                             + "  ·  "
                                             + q.getWorld().getName()
                                             + "  ·  "
-                                            + site.coords(),
+                                            + offer.coordinates(),
                                     GOLD));
-                    q.sendMessage(text("记录中心仅供导航，请勿按此坐标直接传送。", YELLOW));
+                    q.sendMessage(text("仅供水平导航，不能直接传送。", YELLOW));
                 });
         p.openInventory(v.inv);
     }

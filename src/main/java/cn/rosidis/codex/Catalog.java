@@ -28,7 +28,7 @@ final class Catalog {
     }
 
     final String title;
-    final int cooldown;
+    final int cooldown, locateRadius;
     final Map<String, Entry> entries = new LinkedHashMap<>(),
             byKey = new HashMap<>(),
             byChest = new HashMap<>(),
@@ -94,6 +94,7 @@ final class Catalog {
         autoSync = !Boolean.FALSE.equals(doc.get("auto-sync"));
         title = str(doc, "title");
         require(!title.isEmpty() && title.length() <= 20, "书名需 1~20 个字");
+        locateRadius = number(doc, "locate-radius", 32, 0, 100);
         cooldown = number(doc, "cooldown", 300, 0, 86400);
         for (String kind : List.of("structures", "bosses")) {
             boolean boss = kind.equals("bosses");
