@@ -105,12 +105,11 @@ final class Books {
         if (e.boss() && !e.loot().isEmpty())
             b.section("首领掉落", when > 0 ? e.loot() : "探索对应建筑后解锁掉落记录。", DARK_RED);
         if (!e.secret().isBlank()) {
-            boolean show = e.boss() ? kills > 0 : when > 0;
+
+            boolean show = c.progress.open(a, user, e.id());
             b.section(
                     show ? "残页" : "封存的残页",
-                    show
-                            ? e.secret()
-                            : e.boss() ? "亲手完成最后一击，解锁这段往事。组合首领须击败最后存活的一员。" : "到访此地后再翻开这一页。",
+                    show ? e.secret() : c.progress.hint(a, user, e.id()),
                     DARK_PURPLE);
         }
         return Book.book(Component.text(e.name()), Component.text(c.title), b.pages);

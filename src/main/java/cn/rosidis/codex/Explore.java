@@ -21,11 +21,42 @@ import java.util.logging.Level;
 
 final class Explore implements Listener {
     private final RosiCodex app;
-    private final java.util.concurrent.atomic.AtomicInteger budget =
-            new java.util.concurrent.atomic.AtomicInteger(96);
+    private final ScanBudget budget = new ScanBudget();
+    private final Map<Archive.Cell, Catalog> scanned = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.LongAdder
+            calls = new java.util.concurrent.atomic.LongAdder(),
+            hits = new java.util.concurrent.atomic.LongAdder(),
+            deferred = new java.util.concurrent.atomic.LongAdder(),
+            nanos = new java.util.concurrent.atomic.LongAdder();
+
+    String stats() {
+        long n = calls.sum();
+        return "后台预算 "
+                + app.catalog.scanBudget
+                + "/20t · 实扫 "
+                + n
+                + " · 缓存命中 "
+                + hits.sum()
+                + " · 跳过 "
+                + deferred.sum()
+                + " · 平均 "
+                + nanos.sum() / Math.max(1, n) / 1000
+                + " μs";
+    }
+
+    void reset() {
+        scanned.clear();
+        refill();
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void unload(ChunkUnloadEvent e) {
+        Chunk c = e.getChunk();
+        scanned.remove(new Archive.Cell(c.getWorld().getUID(), c.getX(), c.getZ()));
+    }
 
     void refill() {
-        budget.set(96);
+        budget.refill(app.catalog.scanBudget);
     }
 
     private final Archive book;
@@ -36,6 +67,7 @@ final class Explore implements Listener {
     Explore(RosiCodex app) {
         this.app = app;
         book = app.archive;
+        refill();
     }
 
     private record Target(Catalog.Entry entry, UUID group, int slot, int known) {}
@@ -51,8 +83,15 @@ final class Explore implements Listener {
     void scan(Chunk c) {
         World world = c.getWorld();
         if (!Bukkit.isOwnedByCurrentRegion(world, c.getX(), c.getZ()) || !c.isLoaded()) return;
+        Catalog snapshot = app.catalog;
+        if (snapshot.byKey.isEmpty()) return;
+        var key = new Archive.Cell(world.getUID(), c.getX(), c.getZ());
+        if (scanned.get(key) == snapshot) {
+            hits.increment();
+            return;
+        }
+        long start = System.nanoTime();
         try {
-            Catalog snapshot = app.catalog;
             for (var s : c.getStructures()) {
                 var entry = snapshot.byKey.get(s.getStructure().key().asString());
                 if (entry == null || !snapshot.location(entry).accepts(world.getEnvironment()))
@@ -61,8 +100,12 @@ final class Explore implements Listener {
                 var site = Site.bounds(world.getUID(), entry.id(), box);
                 book.add(site);
             }
+            if (scanned.size() < 65536) scanned.put(key, snapshot);
         } catch (RuntimeException | LinkageError ex) {
             log("结构边界", ex);
+        } finally {
+            calls.increment();
+            nanos.add(System.nanoTime() - start);
         }
     }
 
@@ -70,7 +113,10 @@ final class Explore implements Listener {
     public void loaded(ChunkLoadEvent e) {
         // Bound opportunistic scans during bulk pre-generation. A player's own chunk is still
         // checked on entry.
-        if (budget.get() <= 0 || budget.getAndDecrement() <= 0) return;
+        if (app.catalog.byKey.isEmpty() || !budget.take()) {
+            deferred.increment();
+            return;
+        }
         var c = e.getChunk();
         int x = c.getX(), z = c.getZ();
         World w = c.getWorld();
@@ -106,6 +152,7 @@ final class Explore implements Listener {
                 new java.util.function.Consumer<ScheduledTask>() {
                     private Archive.Cell prior;
                     private Catalog version;
+                    private Set<Site> inside = Set.of();
 
                     public void accept(ScheduledTask t) {
                         if (!p.isOnline()) {
@@ -118,15 +165,24 @@ final class Explore implements Listener {
                             UUID w = l.getWorld().getUID();
                             var cell = new Archive.Cell(w, x >> 4, z >> 4);
                             if (!cell.equals(prior) || version != app.catalog) {
+                                if (version != app.catalog) {
+                                    inside = Set.of();
+                                    app.update(id, null);
+                                }
                                 version = app.catalog;
                                 scan(l.getChunk());
                                 prior = cell;
                             }
                             if (!valid(p)) return;
+                            Set<Site> current = new HashSet<>();
                             for (var s : book.local(w, x, z)) {
-                                if (s.contains(x, y, z))
-                                    discover(p, app.catalog.entries.get(s.entry()));
+                                if (s.contains(x, y, z)) {
+                                    current.add(s);
+                                    if (!inside.contains(s))
+                                        discover(p, app.catalog.entries.get(s.entry()), s);
+                                }
                             }
+                            inside = current;
                         } catch (RuntimeException | LinkageError ex) {
                             log("探索", ex);
                         }
@@ -142,13 +198,34 @@ final class Explore implements Listener {
     }
 
     private void discover(Player p, Catalog.Entry e) {
+        discover(p, e, null);
+    }
+
+    private void discover(Player p, Catalog.Entry e, Site site) {
         var current = app.catalog;
         if (e == null
                 || current.entries.get(e.id()) != e
                 || e.boss()
-                || !current.location(e).accepts(p.getWorld().getEnvironment())
-                || book.first(p.getUniqueId(), e.id()) != 0) return;
-        if (book.explore(p.getUniqueId(), e.id(), System.currentTimeMillis()))
+                || !current.location(e).accepts(p.getWorld().getEnvironment())) return;
+        UUID user = p.getUniqueId();
+        boolean first;
+        synchronized (book) {
+            first = book.first(user, e.id()) == 0;
+            if (!book.visit(
+                    user,
+                    e.id(),
+                    site == null
+                            ? ""
+                            : site.world() + "/" + site.cx() + "/" + site.cy() + "/" + site.cz()))
+                return;
+        }
+        var opened = app.update(user, e.id());
+        for (var key : opened) {
+            var page = current.entries.get(key);
+            if (page != null && !page.secret().isBlank() && (!first || !key.equals(e.id())))
+                p.sendMessage("✦ 已解锁隐藏故事 · " + page.name());
+        }
+        if (first)
             p.sendMessage(
                     Component.text(
                             "✦ 新的足迹 · " + e.name() + "   /codex 查看战利品", NamedTextColor.GOLD));
@@ -161,7 +238,7 @@ final class Explore implements Listener {
         if (def == null || e.isPlugin()) return;
         Location l = e.getLootContext().getLocation();
         if (l.getWorld() == null || !c.location(def).accepts(l.getWorld().getEnvironment())) return;
-        if (!def.chests().isEmpty()) {
+        if (!def.chests().isEmpty() && (def.keys().isEmpty() || !def.id().contains(":"))) {
             boolean known =
                     book.local(l.getWorld().getUID(), l.getBlockX(), l.getBlockZ()).stream()
                             .anyMatch(
@@ -259,12 +336,23 @@ final class Explore implements Listener {
                 && (!(direct instanceof Player p) || !p.getUniqueId().equals(killer.getUniqueId())))
             return;
         UUID id = killer.getUniqueId();
-        int count = book.win(id, def.id());
+        int count;
+        synchronized (book) {
+            count = book.win(id, def.id());
+        }
+        var unlocked = app.update(id, def.id());
         killer.getScheduler()
                 .run(
                         app,
                         t -> {
                             if (!killer.isOnline()) return;
+                            for (String key : unlocked) {
+                                var page = app.catalog.entries.get(key);
+                                if (page != null
+                                        && !key.equals(def.id())
+                                        && !page.secret().isBlank())
+                                    killer.sendMessage("✦ 已解锁隐藏故事 · " + page.name());
+                            }
                             killer.sendMessage(
                                     Component.text(
                                             "✦ "
@@ -272,7 +360,10 @@ final class Explore implements Listener {
                                                     + " · 击败 "
                                                     + count
                                                     + " 次"
-                                                    + (count == 1 ? " · 已解锁隐藏故事" : "")
+                                                    + (unlocked.contains(def.id())
+                                                                    && !def.secret().isBlank()
+                                                            ? " · 已解锁隐藏故事"
+                                                            : "")
                                                     + "   /codex",
                                             NamedTextColor.LIGHT_PURPLE));
                         },

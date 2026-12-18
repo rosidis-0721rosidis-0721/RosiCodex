@@ -42,6 +42,14 @@ final class Catalog {
 
     final boolean autoSync;
     int synced;
+    final Progress progress;
+    final int scanBudget;
+    final Map<String, String> bindings = new LinkedHashMap<>();
+
+    String resolve(String key) {
+        return bindings.getOrDefault(key, key);
+    }
+
     boolean linked;
 
     static Map<?, ?> parse(String file) {
@@ -95,6 +103,8 @@ final class Catalog {
         title = str(doc, "title");
         require(!title.isEmpty() && title.length() <= 20, "书名需 1~20 个字");
         locateRadius = number(doc, "locate-radius", 32, 0, 100);
+        var conditions = new LinkedHashMap<String, Object>();
+        scanBudget = number(doc, "scan-budget", 8, 0, 96);
         cooldown = number(doc, "cooldown", 300, 0, 86400);
         for (String kind : List.of("structures", "bosses")) {
             boolean boss = kind.equals("bosses");
@@ -102,7 +112,9 @@ final class Catalog {
             for (var row : ((Map<?, ?>) doc.get(kind)).entrySet()) {
                 String id = row.getKey().toString();
                 var m = (Map<?, ?>) row.getValue();
-                require(id.matches("[a-z0-9_]{1,48}"), "条目 ID 不符合要求 " + id);
+                require(
+                        id.matches("[a-z0-9_]{1,48}|[a-z][a-z0-9_]{0,31}:[a-z][a-z0-9_]{0,63}"),
+                        "条目 ID 不符合要求 " + id);
                 var price = new LinkedHashMap<Material, Integer>();
                 if (m.get("price") instanceof Map<?, ?> cost)
                     for (Object raw : cost.keySet()) {
@@ -146,8 +158,18 @@ final class Catalog {
                     for (String key : e.chests()) insert(byChest, key, e);
                 }
                 insert(entries, id, e);
+                if (m.containsKey("unlock")) conditions.put(id, m.get("unlock"));
             }
         }
+        for (var binding : JournalImport.map(doc.get("bindings")).entrySet()) {
+            var key = binding.getKey();
+            var dest = (String) binding.getValue();
+            require(
+                    !entries.containsKey(key) && entries.containsKey(dest),
+                    "Invalid entry binding " + key);
+            bindings.put(key, dest);
+        }
+        progress = new Progress(entries, conditions);
     }
 
     static Map<String, Map<String, String>> legacyRows(Map<String, String> files) {

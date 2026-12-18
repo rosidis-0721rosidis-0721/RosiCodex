@@ -254,7 +254,12 @@ final class Menu implements Listener {
                                 ? "未开放定位"
                                 : !available ? "请前往对应维度，当前不扣费" : "› 查看报价，不会立即扣款");
             } else {
-                if (e.boss()) lines.add(kills > 0 ? "累计击败 " + kills + " 次 · 残页解封" : "尚未击败 · 残页封存");
+                if (e.boss())
+                    lines.add(
+                            "累计击败 "
+                                    + kills
+                                    + " 次 · "
+                                    + (c.progress.open(a, id, e.id()) ? "残页解封" : "残页封存"));
                 else lines.add(first == 0 ? "尚未发现 · 战利品封存" : "首次到访 " + Books.date(first));
                 lines.add("› 阅读成书");
             }

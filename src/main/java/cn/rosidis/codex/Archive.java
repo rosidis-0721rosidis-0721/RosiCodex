@@ -148,6 +148,62 @@ final class Archive {
         return Integer.parseInt(state.getOrDefault(user + ".kill." + entry, "0"));
     }
 
+    boolean unlocked(UUID user, String id) {
+        return state.containsKey(user + ".open." + id);
+    }
+
+    private boolean mark(String key) {
+        if (state.putIfAbsent(key, "1") != null) return false;
+        changed.set(true);
+        return true;
+    }
+
+    boolean unlock(UUID user, String id) {
+        return mark(user + ".open." + id);
+    }
+
+    int visits(UUID user, String id) {
+        return Math.max(
+                first(user, id) == 0 ? 0 : 1,
+                Integer.parseInt(state.getOrDefault(user + ".places." + id, "0")));
+    }
+
+    boolean visit(UUID user, String id, String location) {
+        boolean fresh = explore(user, id, System.currentTimeMillis());
+        if (location.isEmpty() || !mark(user + ".site." + id + "." + location)) return fresh;
+        state.merge(
+                user + ".places." + id, "1", (a, b) -> Integer.toString(Integer.parseInt(a) + 1));
+        changed.set(true);
+        return true;
+    }
+
+    record Change(boolean changed, List<String> opened) {}
+
+    Change record(
+            Catalog c,
+            UUID user,
+            String source,
+            String event,
+            String action,
+            String id,
+            String location) {
+        Objects.requireNonNull(user);
+        var e = c.entries.get(id);
+        if (e == null
+                || !(e.boss() ? "kill" : "visit").equals(action)
+                || !source.matches("[a-zA-Z0-9_-]{1,64}")
+                || !event.matches("[a-zA-Z0-9_:.+/-]{1,120}")
+                || !location.matches("[a-zA-Z0-9_:.+/-]{0,160}")
+                || (!e.boss() && location.isEmpty()))
+            throw new IllegalArgumentException("事件参数或条目无效");
+        synchronized (this) {
+            if (!mark(user + ".event." + source + "." + event)) return new Change(false, List.of());
+            if (e.boss()) win(user, id);
+            else if (!visit(user, id, source + "/" + location)) return new Change(false, List.of());
+            return new Change(true, c.progress.evaluate(this, user, id));
+        }
+    }
+
     long last(UUID user) {
         return Long.parseLong(state.getOrDefault(user + ".paid", "0"));
     }
@@ -202,11 +258,21 @@ final class Archive {
         }
     }
 
-    synchronized void flush() throws IOException {
+    private final Object writer = new Object();
+
+    void flush() throws IOException {
+        synchronized (writer) {
+            snapshot();
+        }
+    }
+
+    private void snapshot() throws IOException {
         if (changed.getAndSet(false))
             try {
                 var props = new Properties();
-                props.putAll(state);
+                synchronized (this) {
+                    props.putAll(state);
+                }
                 var buffer = new StringWriter();
                 props.store(buffer, "RosiCodex");
                 write(data, buffer.toString());

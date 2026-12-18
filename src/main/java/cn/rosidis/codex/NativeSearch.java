@@ -109,7 +109,7 @@ final class NativeSearch {
         attempts.entrySet().removeIf(it -> it.getValue() <= now);
         attempts.put(p.getUniqueId(), now + 5000);
         var version = app.catalog;
-        p.sendMessage(keys.isEmpty() ? "正在检索手动登记的地点……" : "正在从脚下寻迹，包含未探索区域。请暂时站在原地。");
+        p.sendMessage(keys.isEmpty() ? "正在检索已登记的地点……" : "正在从脚下寻迹，包含未探索区域。请暂时站在原地。");
         class Job {
             final List<Archive.Site> hits = new ArrayList<>();
             int next;

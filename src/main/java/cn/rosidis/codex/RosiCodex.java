@@ -20,6 +20,7 @@ public final class RosiCodex extends JavaPlugin {
     private Menu menu;
     private Explore explore;
     private Path path;
+    private volatile boolean fallback;
 
     @Override
     public void onEnable() {
@@ -56,9 +57,34 @@ public final class RosiCodex extends JavaPlugin {
                             var s = source.getSender();
                             String sub =
                                     args.length == 0 ? "home" : args[0].toLowerCase(Locale.ROOT);
-                            if (sub.equals("status") || sub.equals("reload")) {
+                            if (sub.equals("preview")
+                                    || sub.equals("ids")
+                                    || sub.equals("status")
+                                    || sub.equals("reload")) {
                                 if (!admin(s)) {
                                     s.sendMessage("需要图鉴管理权限。");
+                                    return;
+                                }
+                                if (sub.equals("ids")) {
+                                    catalog.bindings.forEach(
+                                            (id, old) -> s.sendMessage(id + " → " + old));
+                                    catalog.entries.forEach(
+                                            (id, e) -> s.sendMessage(id + " · " + e.name()));
+                                    return;
+                                }
+                                if (sub.equals("preview")) {
+                                    try {
+                                        var candidate = readCandidate(Files.readString(path));
+                                        var check = new Catalog(candidate);
+                                        check.validateItems();
+                                        s.sendMessage(
+                                                "仅预览 · "
+                                                        + check.entries.size()
+                                                        + " 个条目 · 保留旧 ID "
+                                                        + check.bindings);
+                                    } catch (Exception ex) {
+                                        s.sendMessage("预览失败 " + ex.getMessage());
+                                    }
                                     return;
                                 }
                                 if (sub.equals("reload"))
@@ -80,9 +106,7 @@ public final class RosiCodex extends JavaPlugin {
                                             RosiCodex.this,
                                             t -> {
                                                 if (!p.isOnline()) return;
-                                                if (sub.equals("mark")
-                                                        || sub.equals("award")
-                                                        || sub.equals("ids")) {
+                                                if (sub.equals("mark") || sub.equals("award")) {
                                                     manage(p, sub, args);
                                                     return;
                                                 }
@@ -108,13 +132,60 @@ public final class RosiCodex extends JavaPlugin {
         }
     }
 
+    private String readCandidate(String base) throws Exception {
+        var options = Catalog.parse(base);
+        if (options.containsKey("auto-sync") && !(options.get("auto-sync") instanceof Boolean))
+            throw new IOException("auto-sync 需要 true 或 false");
+        var external = JournalImport.local(path.getParent());
+        var target = getServer().getPluginManager().getPlugin("RosiStructGPT");
+        if (!Boolean.FALSE.equals(options.get("auto-sync"))
+                && target != null
+                && target.isEnabled()) {
+            try {
+                external.add((String) target.getClass().getMethod("codexJournalV1").invoke(target));
+            } catch (NoSuchMethodException ignored) {
+                getLogger().info("旧结构接口，跳过内容包同步");
+            }
+        }
+        return JournalImport.combine(base, external);
+    }
+
     private void loadCatalog() throws IOException {
-        var next = new Catalog(Files.readString(path));
-        next.validateItems();
+        String base = Files.readString(path);
+        Path saved = path.resolveSibling("journal-cache.yml");
+        Catalog next;
+        String combined;
+        try {
+            combined = readCandidate(base);
+            next = new Catalog(combined);
+            next.validateItems();
+        } catch (Exception | LinkageError err) {
+            if (catalog != null) throw new IOException(err.getMessage(), err);
+            getLogger().log(Level.WARNING, "图鉴合并失败，尝试上次有效目录或手写目录", err);
+            try {
+                next = new Catalog(Files.readString(saved));
+                next.validateItems();
+            } catch (Exception missing) {
+                next = new Catalog(base);
+                next.validateItems();
+            }
+            combined = null;
+        }
+        if (combined != null) {
+            Path tmp = Files.createTempFile(path.getParent(), "journal-", ".tmp");
+            try {
+                Files.writeString(tmp, combined);
+                Files.move(tmp, saved, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+        }
         var link = new Bridge(this);
         link.connect(next);
         bridge = link;
+        fallback = combined == null;
         catalog = next;
+        if (explore != null) explore.reset();
     }
 
     private boolean admin(CommandSender s) {
@@ -143,14 +214,20 @@ public final class RosiCodex extends JavaPlugin {
                 + c.list(false).size()
                 + " · 首领 "
                 + c.list(true).size()
-                + " · 地点 "
+                + " · 原版寻迹参数 "
+                + c.locateRadius
+                + " · 登记地点 "
                 + archive.locations()
                 + " · "
-                + (c.linked ? "已连接 / Linked" : "独立模式 / Standalone")
-                + " · 自动同步 / Synced "
-                + c.synced
+                + (c.linked ? "结构接口已连接 / Linked" : "独立模式 / Standalone")
                 + " · 板块（建筑/首领） "
-                + groups;
+                + groups
+                + " · 旧接口同步 / Legacy sync "
+                + c.synced
+                + " · "
+                + (fallback ? "目录已回退" : "目录正常")
+                + " · "
+                + explore.stats();
     }
 
     private void manage(Player p, String action, String[] args) {
@@ -158,12 +235,8 @@ public final class RosiCodex extends JavaPlugin {
             p.sendMessage("需要图鉴管理权限。");
             return;
         }
-        if (action.equals("ids")) {
-            for (var e : catalog.entries.values()) p.sendMessage(e.id() + " · " + e.name());
-            return;
-        }
         if (action.equals("mark")) {
-            var e = args.length < 2 ? null : catalog.entries.get(args[1]);
+            var e = args.length < 2 ? null : catalog.entries.get(catalog.resolve(args[1]));
             if (e == null || e.boss() || args.length != 3 || !args[2].matches("[0-9]{1,2}")) {
                 p.sendMessage("/codex mark <建筑ID> <半径1至64>");
                 return;
@@ -192,17 +265,87 @@ public final class RosiCodex extends JavaPlugin {
                             : "该地点已登记。");
             return;
         }
-        var e = args.length == 3 ? catalog.entries.get(args[2]) : null;
+        var e = args.length == 3 ? catalog.entries.get(catalog.resolve(args[2])) : null;
         Player player = args.length == 3 ? Bukkit.getPlayerExact(args[1]) : null;
         if (e == null || player == null) {
             p.sendMessage("/codex award <在线玩家> <条目ID>");
             return;
         }
         var id = player.getUniqueId();
-        if (e.boss()) archive.win(id, e.id());
-        else archive.explore(id, e.id(), System.currentTimeMillis());
+        synchronized (archive) {
+            if (e.boss()) archive.win(id, e.id());
+            else archive.explore(id, e.id(), System.currentTimeMillis());
+        }
+        update(id, e.id());
         p.sendMessage("已补录 " + e.name() + "。");
         getLogger().info("图鉴补录 " + p.getName() + " -> " + id + " · " + e.id());
+    }
+
+    private final Map<org.bukkit.plugin.Plugin, java.util.function.Consumer<Map<String, String>>>
+            listeners = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Call with a unique event within the sending plugin. No player or world access. */
+    public boolean recordV1(
+            UUID user, String source, String event, String action, String id, String instance) {
+        if (!isEnabled()) return false;
+        var c = catalog;
+        var result = archive.record(c, user, source, event, action, c.resolve(id), instance);
+        dispatch(user, result.opened());
+        return result.changed();
+    }
+
+    public Map<String, String> progressV1(UUID user, String id) {
+        var c = catalog;
+        id = c.resolve(id);
+        if (!c.entries.containsKey(id)) return Map.of();
+        synchronized (archive) {
+            return Map.of(
+                    "entry",
+                    id,
+                    "visits",
+                    "" + archive.visits(user, id),
+                    "kills",
+                    "" + archive.kills(user, id),
+                    "unlocked",
+                    "" + c.progress.open(archive, user, id),
+                    "first",
+                    "" + archive.first(user, id));
+        }
+    }
+
+    public AutoCloseable listenV1(
+            org.bukkit.plugin.Plugin owner, java.util.function.Consumer<Map<String, String>> sink) {
+        listeners.put(owner, sink);
+        return () -> listeners.remove(owner, sink);
+    }
+
+    List<String> update(UUID user, String id) {
+        var c = catalog;
+        List<String> opened;
+        synchronized (archive) {
+            opened = c.progress.evaluate(archive, user, id);
+        }
+        dispatch(user, opened);
+        return opened;
+    }
+
+    private void dispatch(UUID user, List<String> opened) {
+        if (opened.isEmpty() || listeners.isEmpty()) return;
+        for (String key : opened) {
+            var event = Map.of("player", user.toString(), "entry", key);
+            listeners.forEach(
+                    (owner, sink) -> {
+                        if (!owner.isEnabled()) {
+                            listeners.remove(owner, sink);
+                            return;
+                        }
+                        try {
+                            sink.accept(event);
+                        } catch (RuntimeException | LinkageError err) {
+                            getLogger().log(Level.WARNING, "图鉴监听器 " + owner.getName(), err);
+                        }
+                    });
+        }
     }
 
     private void save() {
@@ -215,6 +358,7 @@ public final class RosiCodex extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        listeners.clear();
         save();
     }
 }
