@@ -6,5 +6,7 @@ cooldown: 300
 locate-radius: 32
 # 服务器本地同步。不写回此文件。/ Local sync. This file is never rewritten.
 auto-sync: true
+# 每 20 刻的后台扫描预算，0 仅保留玩家检查。/ Background scans per 20 ticks. Zero keeps player checks only.
+scan-budget: 8
 structures: {}
 bosses: {}
