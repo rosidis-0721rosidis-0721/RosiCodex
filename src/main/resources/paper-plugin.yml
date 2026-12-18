@@ -1,0 +1,13 @@
+name: RosiCodex
+version: '0.3.0'
+main: cn.rosidis.codex.RosiCodex
+description: Configurable exploration journal and local structure catalog.
+api-version: '1.21.11'
+folia-supported: true
+authors: [Rosidis, ChatGPT]
+dependencies:
+  server:
+    RosiStructGPT:
+      load: BEFORE
+      required: false
+      join-classpath: false

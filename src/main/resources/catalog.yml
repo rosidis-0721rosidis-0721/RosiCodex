@@ -1,0 +1,8 @@
+# RosiCodex · UTF-8
+# 标题与付费定位冷却时间（秒）/ Title and paid lookup cooldown in seconds
+title: RosiCodex
+cooldown: 300
+# 服务器本地同步。不写回此文件。/ Local sync. This file is never rewritten.
+auto-sync: true
+structures: {}
+bosses: {}
