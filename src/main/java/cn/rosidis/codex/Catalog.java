@@ -29,6 +29,7 @@ final class Catalog {
 
     final String title;
     final int cooldown, locateRadius;
+    final Map<String,Integer> spacingByKey = new HashMap<>();
     final Map<String, Entry> entries = new LinkedHashMap<>(),
             byKey = new HashMap<>(),
             byChest = new HashMap<>(),
@@ -154,7 +155,11 @@ final class Catalog {
                     insert(byDetector, e.detect(), e);
                 } else {
                     directory.put(id, Section.placement(e, m));
-                    for (String key : e.keys()) insert(byKey, key, e);
+                    for (String key : e.keys()) {
+                        insert(byKey, key, e);
+                        if (m.containsKey("locate-spacing"))
+                            spacingByKey.put(key, number(m, "locate-spacing", 96, 8, 512));
+                    }
                     for (String key : e.chests()) insert(byChest, key, e);
                 }
                 insert(entries, id, e);

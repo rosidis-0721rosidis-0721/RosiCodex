@@ -286,6 +286,7 @@ public final class RosiCodex extends JavaPlugin {
                 + c.list(false).size()
                 + " · 首领 "
                 + c.list(true).size()
+                + " · 寻迹核验探索记录及目标区块"
                 + " · 原版寻迹参数 "
                 + c.locateRadius
                 + " · 登记地点 "

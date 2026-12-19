@@ -262,6 +262,7 @@ final class Explore implements Listener {
         if (def == null || e.isPlugin()) return;
         Location l = e.getLootContext().getLocation();
         if (l.getWorld() == null || !c.location(def).accepts(l.getWorld().getEnvironment())) return;
+        book.used(l.getWorld().getUID(), l.getBlockX(), l.getBlockZ());
         if (!def.chests().isEmpty() && (def.keys().isEmpty() || !def.id().contains(":"))) {
             boolean known =
                     book.local(l.getWorld().getUID(), l.getBlockX(), l.getBlockZ()).stream()
@@ -299,7 +300,10 @@ final class Explore implements Listener {
         if (b.getState() instanceof org.bukkit.loot.Lootable container
                 && container.getLootTable() != null) {
             var def = app.catalog.byChest.get(container.getLootTable().getKey().toString());
-            if (def != null) discover(e.getPlayer(), def);
+            if (def != null) {
+                book.used(b.getWorld().getUID(), b.getX(), b.getZ());
+                discover(e.getPlayer(), def);
+            }
         }
     }
 
@@ -351,6 +355,8 @@ final class Explore implements Listener {
         Target target = deaths.remove(e.getEntity().getUniqueId());
         if (target == null || e.isCancelled()) return;
         var def = target.entry();
+        var at = e.getEntity().getLocation();
+        book.used(e.getEntity().getWorld().getUID(), at.getBlockX(), at.getBlockZ());
         if (target.group() != null
                 && !book.lastMember(target.group(), target.slot(), def.members(), target.known()))
             return;
