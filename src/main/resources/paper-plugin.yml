@@ -1,5 +1,5 @@
 name: RosiCodex
-version: '0.4.0'
+version: '0.5.2'
 main: cn.rosidis.codex.RosiCodex
 description: Configurable exploration journal and local structure catalog.
 api-version: '1.21.11'
