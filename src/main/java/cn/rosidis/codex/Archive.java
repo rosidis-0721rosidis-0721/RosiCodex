@@ -158,6 +158,15 @@ final class Archive {
         return true;
     }
 
+    boolean hasEra(UUID user, int era) {
+        return state.containsKey(user + ".history." + era);
+    }
+
+    boolean openEra(UUID user, int era) {
+        if (era < 1 || era > 6) throw new IllegalArgumentException("无效的旧纪元编号");
+        return mark(user + ".history." + era);
+    }
+
     boolean unlock(UUID user, String id) {
         return mark(user + ".open." + id);
     }

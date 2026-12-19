@@ -18,6 +18,8 @@ public final class RosiCodex extends JavaPlugin {
     Archive archive;
     volatile Bridge bridge;
     private Menu menu;
+    HistoryStore history;
+    LostStore lost;
     private Explore explore;
     private Path path;
     private volatile boolean fallback;
@@ -31,6 +33,10 @@ public final class RosiCodex extends JavaPlugin {
             if (Files.notExists(path)) saveResource("catalog.yml", false);
             archive = new Archive(dir.resolve("data"));
             loadCatalog();
+            history = new HistoryStore(dir);
+            history.init(catalog, msg -> getLogger().warning(msg));
+            lost = new LostStore(dir);
+            lost.init(catalog, msg -> getLogger().warning(msg));
             menu = new Menu(this);
             explore = new Explore(this);
             var manager = getServer().getPluginManager();
@@ -57,6 +63,59 @@ public final class RosiCodex extends JavaPlugin {
                             var s = source.getSender();
                             String sub =
                                     args.length == 0 ? "home" : args[0].toLowerCase(Locale.ROOT);
+                            if (sub.equals("lost") && args.length > 1) {
+                                if (args.length != 2
+                                        || !(args[1].equalsIgnoreCase("reload")
+                                                || args[1].equalsIgnoreCase("check"))) {
+                                    s.sendMessage("/codex lost");
+                                    return;
+                                }
+                                if (!admin(s)) {
+                                    s.sendMessage("需要图鉴管理权限。");
+                                    return;
+                                }
+                                boolean apply = args[1].equalsIgnoreCase("reload");
+                                try {
+                                    var book = lost.reload(catalog, apply);
+                                    s.sendMessage(
+                                            (apply ? "佚书已更新，请重新翻阅。" : "佚书校验通过，未应用。")
+                                                    + "《"
+                                                    + book.title()
+                                                    + "》 · "
+                                                    + book.pageCount()
+                                                    + " 页 · 已接入 "
+                                                    + book.live()
+                                                    + " 组印记");
+                                } catch (Exception ex) {
+                                    s.sendMessage("未改动佚书。" + ex.getMessage());
+                                }
+                                return;
+                            }
+                            if (sub.equals("history")
+                                    && args.length == 2
+                                    && (args[1].equalsIgnoreCase("reload")
+                                            || args[1].equalsIgnoreCase("check"))) {
+                                if (!admin(s)) {
+                                    s.sendMessage("需要图鉴管理权限。");
+                                    return;
+                                }
+                                boolean apply = args[1].equalsIgnoreCase("reload");
+                                try {
+                                    var c = catalog;
+                                    var next = history.reload(c, apply);
+                                    var missing = next.missing(c);
+                                    s.sendMessage(
+                                            (apply ? "史册已重载，请重新打开书页。" : "史册校验通过，未应用。")
+                                                    + next.title()
+                                                    + " · 序章及七纪元"
+                                                    + (missing.isEmpty()
+                                                            ? ""
+                                                            : " · 未收录地点 " + missing));
+                                } catch (Exception ex) {
+                                    s.sendMessage("史册校验失败，保留原版。" + ex.getMessage());
+                                }
+                                return;
+                            }
                             if (sub.equals("preview")
                                     || sub.equals("ids")
                                     || sub.equals("status")
@@ -106,6 +165,19 @@ public final class RosiCodex extends JavaPlugin {
                                             RosiCodex.this,
                                             t -> {
                                                 if (!p.isOnline()) return;
+                                                if (sub.equals("lost")) {
+                                                    menu.lostBook(p);
+                                                    return;
+                                                }
+                                                if (sub.equals("history")) {
+                                                    if (args.length == 1) menu.history(p, -1);
+                                                    else if (args.length == 2
+                                                            && Chronicle.number(args[1]) >= 0)
+                                                        menu.history(p, Chronicle.number(args[1]));
+                                                    else
+                                                        p.sendMessage("/codex history [0–7]，0 为序章");
+                                                    return;
+                                                }
                                                 if (sub.equals("mark") || sub.equals("award")) {
                                                     manage(p, sub, args);
                                                     return;
@@ -115,9 +187,9 @@ public final class RosiCodex extends JavaPlugin {
                                                     dest = Route.parse(args);
                                                 } catch (IllegalArgumentException ex) {
                                                     p.sendMessage(
-                                                            "/codex [places | boss | locate |"
-                                                                    + " stats] [overworld | end |"
-                                                                    + " nether | special]");
+                                                            "/codex history 或 /codex [places | boss"
+                                                                + " | locate | stats] [overworld |"
+                                                                + " end | nether | special]");
                                                     return;
                                                 }
                                                 menu.show(p, dest);
@@ -222,12 +294,15 @@ public final class RosiCodex extends JavaPlugin {
                 + (c.linked ? "结构接口已连接 / Linked" : "独立模式 / Standalone")
                 + " · 板块（建筑/首领） "
                 + groups
-                + " · 旧接口同步 / Legacy sync "
-                + c.synced
+                + " · 旧接口同步 / Legacy sync " + c.synced
                 + " · "
                 + (fallback ? "目录已回退" : "目录正常")
                 + " · "
-                + explore.stats();
+                + explore.stats()
+                + " · "
+                + history.status(c)
+                + " · "
+                + lost.status(c);
     }
 
     private void manage(Player p, String action, String[] args) {
@@ -276,6 +351,7 @@ public final class RosiCodex extends JavaPlugin {
             if (e.boss()) archive.win(id, e.id());
             else archive.explore(id, e.id(), System.currentTimeMillis());
         }
+        if (!e.boss()) syncHistory(catalog, id);
         update(id, e.id());
         p.sendMessage("已补录 " + e.name() + "。");
         getLogger().info("图鉴补录 " + p.getName() + " -> " + id + " · " + e.id());
@@ -290,6 +366,7 @@ public final class RosiCodex extends JavaPlugin {
         if (!isEnabled()) return false;
         var c = catalog;
         var result = archive.record(c, user, source, event, action, c.resolve(id), instance);
+        if (result.changed() && action.equals("visit")) syncHistory(c, user);
         dispatch(user, result.opened());
         return result.changed();
     }
@@ -325,8 +402,14 @@ public final class RosiCodex extends JavaPlugin {
         synchronized (archive) {
             opened = c.progress.evaluate(archive, user, id);
         }
+        if (id == null) syncHistory(c, user);
         dispatch(user, opened);
         return opened;
+    }
+
+    List<Chronicle.Chapter> syncHistory(Catalog c, UUID user) {
+        var h = history == null ? null : history.get();
+        return h == null ? List.of() : h.unlock(c, archive, user);
     }
 
     private void dispatch(UUID user, List<String> opened) {

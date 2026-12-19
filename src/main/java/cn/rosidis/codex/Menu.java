@@ -157,8 +157,108 @@ final class Menu implements Listener {
                     lore,
                     q -> show(q, dest));
         }
+        var h = app.history.get();
+        if (h != null) {
+            var id = p.getUniqueId();
+            h.unlock(c, app.archive, id);
+            v.put(
+                    31,
+                    Material.ENCHANTED_BOOK,
+                    "史册 · " + h.title(),
+                    GOLD,
+                    List.of("序章 · 旅人可读", "已复原纪元  " + h.count(app.archive, id) + " / 7", "› 打开史册"),
+                    q -> history(q, -1));
+        }
+        if (h == null && app.lost.get() != null) v.put(31, Material.FEATHER, "佚书 · " + app.lost.get().title(), LIGHT_PURPLE, app.lost.get().summary(c, app.archive, p.getUniqueId()), this::lostBook);
         v.put(40, Material.KNOWLEDGE_BOOK, "全册进度", AQUA, progress(p, null), null);
         v.put(49, Material.BARRIER, "合上书卷", RED, List.of(), Player::closeInventory);
+        p.openInventory(v.inv);
+    }
+
+    private static final Material[] HISTORY_ICONS = {
+        Material.WRITABLE_BOOK, Material.QUARTZ_BLOCK, Material.ANVIL, Material.NAUTILUS_SHELL,
+        Material.SPYGLASS, Material.GOLDEN_SWORD, Material.BELL, Material.OAK_SAPLING
+    };
+
+    void lostBook(Player p) {
+        var manuscript = app.lost.get();
+        if (manuscript == null) {
+            p.sendMessage("佚书暂不可用。");
+            return;
+        }
+        var book = manuscript.render(app.catalog, app.archive, p.getUniqueId());
+        p.closeInventory();
+        p.openBook(book);
+    }
+
+    void history(Player p, int requested) {
+        var h = app.history.get();
+        if (h == null) {
+            p.sendMessage("史册暂不可用。");
+            return;
+        }
+        var c = app.catalog;
+        var id = p.getUniqueId();
+        var archive = app.archive;
+        h.unlock(c, archive, id);
+        if (requested >= 0) {
+            var book = h.read(archive, id, requested);
+            if (book.isEmpty()) {
+                p.sendMessage(
+                        Component.text(
+                                "此卷尚未复原。" + String.join(" ", h.chapters().get(requested).leads(c)),
+                                GOLD));
+                return;
+            }
+            p.closeInventory();
+            p.openBook(book.get());
+            return;
+        }
+        var v = new View(p, c, "史册 · " + h.title());
+        var manuscript = app.lost.get();
+        if (manuscript != null) {
+            v.put(
+                    22,
+                    Material.FEATHER,
+                    "佚书 · " + manuscript.title(),
+                    LIGHT_PURPLE,
+                    manuscript.summary(c, archive, id),
+                    this::lostBook);
+        }
+        for (var ch : h.chapters()) {
+            int n = ch.number();
+            boolean open = ch.initial() || archive.hasEra(id, n);
+            var lore = new ArrayList<String>();
+            if (open) {
+                lore.add(ch.subtitle());
+                lore.add("共 " + ch.pages().size() + " 页");
+                lore.add("› 翻开此卷");
+            } else {
+                lore.addAll(ch.leads(c));
+                lore.add("仅购买坐标不能解锁");
+            }
+            v.put(
+                    n == 0 ? 13 : 28 + n - 1,
+                    open ? HISTORY_ICONS[n] : Material.GRAY_DYE,
+                    ch.label(),
+                    open ? (n == 7 ? AQUA : GOLD) : GRAY,
+                    lore,
+                    q -> history(q, n));
+        }
+        v.put(
+                40,
+                Material.KNOWLEDGE_BOOK,
+                "已复原纪元  " + h.count(archive, id) + " / 7",
+                AQUA,
+                List.of("七卷可以按任意顺序找回", "序章不计入进度", "阅读不会消耗物品"),
+                null);
+        v.put(
+                49,
+                Material.BOOKSHELF,
+                "返回图鉴",
+                GOLD,
+                List.of(),
+                q -> home(q, new Route(null, Tab.PLACES, 0)));
         p.openInventory(v.inv);
     }
 

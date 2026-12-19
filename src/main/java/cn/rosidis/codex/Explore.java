@@ -219,7 +219,31 @@ final class Explore implements Listener {
                             : site.world() + "/" + site.cx() + "/" + site.cy() + "/" + site.cz()))
                 return;
         }
+        var manuscript = app.lost.get();
+        if (first
+                && manuscript != null
+                && manuscript.live() != 0
+                && manuscript.appearsAt(current, e.id()))
+            p.sendMessage(
+                    Component.text(
+                                    "《" + manuscript.title() + "》已恢复部分文字。 〈翻阅〉",
+                                    NamedTextColor.LIGHT_PURPLE)
+                            .clickEvent(
+                                    net.kyori.adventure.text.event.ClickEvent.runCommand(
+                                            LostBook.COMMAND)));
+        var chapters = app.syncHistory(current, user);
         var opened = app.update(user, e.id());
+        for (var chapter : chapters) {
+            p.sendMessage(
+                    Component.text(
+                                    "史册 · 已复原"
+                                            + Chronicle.NUMBERS.get(chapter.number())
+                                            + "  〈阅读〉",
+                                    NamedTextColor.AQUA)
+                            .clickEvent(
+                                    net.kyori.adventure.text.event.ClickEvent.runCommand(
+                                            Chronicle.COMMAND + " " + chapter.number())));
+        }
         for (var key : opened) {
             var page = current.entries.get(key);
             if (page != null && !page.secret().isBlank() && (!first || !key.equals(e.id())))
