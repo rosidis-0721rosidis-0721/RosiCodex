@@ -2,7 +2,7 @@
 # 标题与付费定位冷却时间（秒）/ Title and paid lookup cooldown in seconds
 title: RosiCodex
 cooldown: 300
-# 原版寻迹参数，0 表示仅查已登记地点。/ Use 0 to search saved sites only.
+# 原版寻迹参数，0 仅查已登记且通过核验的地点。/ Zero searches verified saved sites only.
 locate-radius: 32
 # 服务器本地同步。不写回此文件。/ Local sync. This file is never rewritten.
 auto-sync: true
