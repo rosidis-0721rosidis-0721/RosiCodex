@@ -4,11 +4,21 @@
 
 **Build a field guide that players unlock as they explore your Minecraft server.**
 
-v0.5.2 · Minecraft Java Edition **1.21.11** · Java **21** · Paper / Folia · [MIT](LICENSE)
+v0.5.4 · Minecraft Java Edition **1.21.11** · Java **21** · Paper / Folia · [MIT](LICENSE)
 
 **主要制作人 / Main creators**  Rosidis/罗西迪斯 · ChatGPT（AI 协作开发 / AI-assisted development）
 
-[下载 JAR / Download](https://github.com/rosidis-0721rosidis-0721/RosiCodex/releases/tag/v0.5.2) · [安装 / Install](#install) · [手动配置 / Configuration](#config) · [联动 / Integration](#link) · [排查 / Troubleshooting](#checks)
+[下载 JAR / Download](https://github.com/rosidis-0721rosidis-0721/RosiCodex/releases/tag/v0.5.4) · [安装 / Install](#install) · [手动配置 / Configuration](#config) · [联动 / Integration](#link) · [排查 / Troubleshooting](#checks)
+
+## 0.5.4 更新 / Changes in 0.5.4
+
+- 寻迹优先排除已记录的到访、开箱、首领击败和已售坐标；区块加载与地点登记本身不再等于探索。
+- 对目标区块异步读取标准 Anvil 存档，允许新区域和活动时间为零的预生成区块；无法核验时跳过。首次查询无结果也继续有限次数的扩展搜索。
+- 报价后付款前再次核验，同一地点只能成交一次；失败不扣材料。旧进度、目录和叙事配置保留。
+
+- Paid lookup excludes recorded visits, opened loot, boss defeats and sold coordinates. Loading a chunk or indexing a site alone does not count as exploration.
+- The target's Anvil chunk is checked asynchronously. A new chunk or an existing chunk with zero inhabited time can qualify. Unknown storage evidence is rejected. Bounded follow-up searches also run after an initial miss.
+- The target is rechecked before payment; each location can be sold once, and failed searches do not charge. Existing progress, catalogs and narrative configuration are retained.
 
 ## 0.5.2 更新 / Changes in 0.5.2
 
@@ -41,8 +51,8 @@ Builders know where their structures belong, why they exist and what lies inside
 
 ## 安装与使用 / Installation and use
 
-1. 使用 Java 21 和 Minecraft Java 1.21.11。面向 Paper、Folia 及其兼容分支。备份后停服，把 `RosiCodex-0.5.2.jar` 放入 `plugins/`。插件可以独立运行，无需额外资源包或 CraftEngine。  
-   Use Java 21 and Minecraft Java Edition 1.21.11. This build targets Paper, Folia and compatible forks. Back up and stop the server, then place `RosiCodex-0.5.2.jar` in `plugins/`. Standalone use requires no resource pack or CraftEngine installation.
+1. 使用 Java 21 和 Minecraft Java 1.21.11。面向 Paper、Folia 及其兼容分支。备份后停服，把 `RosiCodex-0.5.4.jar` 放入 `plugins/`。插件可以独立运行，无需额外资源包或 CraftEngine。  
+   Use Java 21 and Minecraft Java Edition 1.21.11. This build targets Paper, Folia and compatible forks. Back up and stop the server, then place `RosiCodex-0.5.4.jar` in `plugins/`. Standalone use requires no resource pack or CraftEngine installation.
 2. 完整启动，在控制台执行 `rosicodex status`。独立安装时看到零条目是正常的。配置文件为 `plugins/RosiCodex/catalog.yml`。  
    Start the server and run `rosicodex status` in the console. A fresh standalone installation should report zero entries. The configuration file is `plugins/RosiCodex/catalog.yml`.
 3. 游戏内输入 `/codex`。左键选择板块和标签，点击图标阅读成书。书页底部返回原目录。当前菜单与系统提示以中文为主，条目支持 UTF-8。  
@@ -110,8 +120,11 @@ bosses:
   `price: {}` 关闭定位。要启用定位，在条目里设置材料和数量，例如 `price: {DIAMOND: 4}`。在游戏内使用 `/codex locate`，保持在同一世界的原 X/Z 方块内，30 秒内确认。仅从主背包和快捷栏扣除普通材料，成功后进入 `cooldown` 指定的冷却。  
   `price: {}` disables lookup. To enable it, specify materials and counts in the entry, for example `price: {DIAMOND: 4}`. Use `/codex locate`, stay on the original X/Z block in the same world and confirm within 30 seconds. Only plain items in the main inventory and hotbar are charged. A successful purchase starts the configured `cooldown`.
 
-  顶层 `locate-radius` 默认为 32，范围 0 至 100。0 或空的 `keys` 只查已登记地点。正数传给服务端结构搜索，实际距离和耗时取决于结构分布。原版查询返回候选点后，再与同世界已登记位置比较。若原版查无结果，旧记录不会自动变成付费报价。  
-  The top-level `locate-radius` defaults to 32 and accepts 0–100. Zero or an empty `keys` list restricts lookup to recorded sites. Positive values are passed to the server's structure locator. Search distance and cost depend on structure placement. Returned candidates are compared with recorded sites in the same world. If a native search finds nothing, the plugin does not offer an old record for purchase.
+  顶层 `locate-radius` 默认为 32，范围 0 至 100。0 或空的 `keys` 只查已登记且通过核验的地点；正数调用原版定位，每个条目最多 8 个结构键，再按需追加最多 8 次有界探查。结构条目可选 `locate-spacing: 96`（8–512，按区块填写实际生成间距），用来规划扩展查询；它不会修改生成规则。原版定位未找到时不会自动出售登记旧点。  
+  The top-level `locate-radius` defaults to 32 and accepts 0–100. Zero or empty `keys` searches verified registered sites only. Positive values query up to eight structure keys, with at most eight bounded follow-up probes. Entries may specify `locate-spacing: 96` (8–512 chunks; use the actual placement spacing) to guide follow-up searches; this does not change generation rules. Native misses never fall back silently to archived coordinates.
+
+  寻迹仅核验标准 MCA 存档，检查目标区块活动时间和全服探索、售出记录；非标准格式、损坏或缺乏证据的区块会被跳过。预生成和实际到访是不同的，历史记录可能不完整，活动时间也无法证明所有战利品尚在。付款前重新检查。管理员可通过日志中的“寻迹无报价”查看候选排除统计。  
+  Verification supports standard MCA storage. It checks target-chunk activity and global exploration and sale records; unsupported, corrupt or unverifiable targets are skipped. Pregeneration and visits differ, historical records may be incomplete, and inhabited time cannot prove that all loot remains. Targets are checked again before payment. See the no-quote log for rejection counts.
 
   原版定位仅提供 X/Z 导航参考，不能保证全图绝对最近或物资完好。购买不会传送玩家、写入发现记录或解锁图鉴。每次只处理一个查询，同一玩家两次请求间隔至少 5 秒。  
   Native results provide X/Z navigation hints. A search cannot guarantee the closest site in the entire world or intact loot. Buying coordinates does not teleport the player, record a visit or unlock an entry. One search runs at a time, with at least five seconds between requests from the same player.
@@ -193,5 +206,5 @@ AutoCloseable listenV1(Plugin owner, Consumer<Map<String,String>> listener);
   Back up `plugins/RosiCodex/data/`. Personal progress and cooldowns live in `progress.properties`, and coordinates in `locations.txt`. Keep both out of public repositories.
 - 若位置为空，确认当前维度、世界、结构 ID 与搜索设置。旧玩家的历史战绩无法从世界存档推算。  
   If lookup returns no results, check the dimension, world, structure ID and search settings. Past personal victories cannot be reconstructed from a world save.
-- 以 JDK 21 和 Maven 在项目根目录执行 `mvn clean verify`。产物为 `target/RosiCodex-0.5.2.jar`。本版完成了离线测试，具体服务端分支仍需实测。  
-  With JDK 21 and Maven, run `mvn clean verify` at the repository root. The output is `target/RosiCodex-0.5.2.jar`. This release has been tested offline. Verify it on your particular server build.
+- 以 JDK 21 和 Maven 在项目根目录执行 `mvn clean verify`。产物为 `target/RosiCodex-0.5.4.jar`。使用离线回归测试，具体服务端分支仍需实测。  
+  With JDK 21 and Maven, run `mvn clean verify` at the repository root. The output is `target/RosiCodex-0.5.4.jar`. Run the offline regression suite and verify the result on your particular server build.

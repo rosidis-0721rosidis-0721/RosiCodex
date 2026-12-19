@@ -80,6 +80,7 @@ final class Archive {
     private final Set<Site> sites = ConcurrentHashMap.newKeySet();
     private final ConcurrentMap<String, String> state = new ConcurrentHashMap<>();
     private final Path data, index;
+    final FreshSites freshness = new FreshSites();
     private final AtomicBoolean changed = new AtomicBoolean(), geo = new AtomicBoolean();
 
     Archive(Path home) throws IOException {
@@ -91,7 +92,10 @@ final class Archive {
             try (var r = Files.newBufferedReader(data)) {
                 p.load(r);
             }
-            p.forEach((k, v) -> state.put(k.toString(), v.toString()));
+            p.forEach((k, v) -> {
+                    state.put(k.toString(), v.toString());
+                    freshness.restore(k.toString());
+                });
         }
         if (Files.exists(index))
             try (var lines = Files.lines(index)) {
@@ -140,6 +144,15 @@ final class Archive {
         return best;
     }
 
+    List<Site> registered(UUID world,String entry,int x,int z) {
+        return byEntry.getOrDefault(entry,Set.of()).stream().filter(s -> s.world.equals(world))
+                .sorted(Comparator.comparingDouble(s -> s.distance(x,z))).toList();
+    }
+
+    boolean registered(Site site) {
+        return sites.contains(site);
+    }
+
     long first(UUID user, String entry) {
         return Long.parseLong(state.getOrDefault(user + ".visit." + entry, "0"));
     }
@@ -177,7 +190,8 @@ final class Archive {
                 Integer.parseInt(state.getOrDefault(user + ".places." + id, "0")));
     }
 
-    boolean visit(UUID user, String id, String location) {
+    synchronized boolean visit(UUID user, String id, String location) {
+        if(!location.isEmpty()) freshness.restore(user + ".site." + id + "." + location);
         boolean fresh = explore(user, id, System.currentTimeMillis());
         if (location.isEmpty() || !mark(user + ".site." + id + "." + location)) return fresh;
         state.merge(
@@ -220,6 +234,23 @@ final class Archive {
     void paid(UUID user, long time) {
         state.put(user + ".paid", Long.toString(time));
         changed.set(true);
+    }
+
+    synchronized void used(UUID world,int x,int z) {
+        freshness.loaded(world,x >> 4,z >> 4);
+        mark(FreshSites.USED + world + "/" + (x & -64) + "/" + (z & -64));
+    }
+
+    enum Checkout { SOLD, UNAVAILABLE, INSUFFICIENT }
+
+    synchronized Checkout sell(Site site,UUID user,long time,long cooldown,
+                                java.util.function.BooleanSupplier payment) {
+        if(!freshness.clear(site) || time-last(user)<cooldown) return Checkout.UNAVAILABLE;
+        if(!payment.getAsBoolean()) return Checkout.INSUFFICIENT;
+        freshness.sold(site);
+        mark(FreshSites.SOLD+FreshSites.key(site));
+        paid(user,time);
+        return Checkout.SOLD;
     }
 
     boolean explore(UUID user, String entry, long now) {

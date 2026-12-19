@@ -349,6 +349,7 @@ final class Menu implements Listener {
                     !e.price().isEmpty() && c.location(e).accepts(p.getWorld().getEnvironment());
             if (locating) {
                 e.price().forEach((m, n) -> lines.add(Price.label(m) + " × " + n));
+                if (!e.price().isEmpty()) lines.add("过滤已有探索及售出记录，未找到不收费");
                 lines.add(
                         e.price().isEmpty()
                                 ? "未开放定位"
@@ -452,9 +453,10 @@ final class Menu implements Listener {
                 e.name(),
                 AQUA,
                 List.of(
-                        offer.nativePoint() ? "原版定位 · 含未探索区域" : "本世界已登记的遗迹",
+                        offer.nativePoint() ? "原版定位 · 核验目标区块" : "本世界已登记的遗迹 · 核验目标区块",
                         "距查询点约 " + offer.blocks() + " 格（水平距离）",
-                        "可能已被探索或拆除，不保证有剩余物资",
+                        "坐标仅售一次 · 历史记录可能不全，途中可能被抢先",
+                        "付款前再次核验，不保证有剩余物资",
                         "仅提供坐标，不传送，不自动解锁",
                         "报价有效 30 秒，移动到其他方块需重新查询"),
                 null);
@@ -470,7 +472,7 @@ final class Menu implements Listener {
                 Material.LIME_STAINED_GLASS_PANE,
                 "确认支付全部材料",
                 GREEN,
-                List.of("› 购买坐标，成交后不可撤销"),
+                List.of("› 复核通过后扣费，购买坐标"),
                 q -> {
                     q.closeInventory();
                     if (app.catalog != v.version
@@ -490,21 +492,23 @@ final class Menu implements Listener {
                         q.sendMessage("已到达遗迹，未扣费。");
                         return;
                     }
-                    if (!Price.pay(q.getInventory(), e.price())) {
-                        q.sendMessage("材料不足或带有自定义数据，未扣费。");
-                        return;
-                    }
-                    app.archive.paid(q.getUniqueId(), System.currentTimeMillis());
-                    q.sendMessage(
-                            text(
-                                    "✦ "
-                                            + e.name()
-                                            + "  ·  "
-                                            + q.getWorld().getName()
-                                            + "  ·  "
-                                            + offer.coordinates(),
-                                    GOLD));
-                    q.sendMessage(text("仅供水平导航，不能直接传送。", YELLOW));
+                    search.recheck(q, e, offer, v.version, deadline, () -> {
+                        if (!ready(q)) return;
+                        var result = app.archive.sell(site, q.getUniqueId(),
+                                System.currentTimeMillis(), v.version.cooldown * 1000L,
+                                () -> Price.pay(q.getInventory(), e.price()));
+                        if (result == Archive.Checkout.INSUFFICIENT) {
+                            q.sendMessage("材料不足或带有自定义数据，未扣费。");
+                            return;
+                        }
+                        if (result != Archive.Checkout.SOLD) {
+                            q.sendMessage("该地点已被探索、已售出或仍在冷却，未扣费。");
+                            return;
+                        }
+                        q.sendMessage(text("✦ " + e.name() + "  ·  " + q.getWorld().getName()
+                                + "  ·  " + offer.coordinates(), GOLD));
+                        q.sendMessage(text("仅供导航，不能直接传送。请及时前往。", YELLOW));
+                    });
                 });
         p.openInventory(v.inv);
     }

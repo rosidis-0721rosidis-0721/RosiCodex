@@ -20,7 +20,7 @@ class NativeSearchTest {
     void awayFromSpawn() {
         var spawn = make(0, 0);
         var close = make(here.x() + 120, here.z() + 50);
-        var result = closest(here, "a", List.of(spawn, close), spawn, false);
+        var result = closest(here, "a", List.of(spawn, close));
         assertEquals(close, result.target());
         assertTrue(result.nativePoint());
         assertEquals(130, result.blocks());
@@ -33,10 +33,9 @@ class NativeSearchTest {
     @Test
     void zeroMatches() {
         var stale = make(0, 0);
-        assertNull(closest(here, "a", List.of(), stale, false));
-        assertEquals(stale, closest(here, "a", List.of(), stale, true).target());
-        assertNull(closest(here, "b", List.of(stale), stale, true));
-        assertNull(closest(new Origin(UUID.randomUUID(), 0, 0), "a", List.of(stale), stale, true));
+        assertNull(closest(here, "a", List.of()));
+        assertNull(closest(here, "b", List.of(stale)));
+        assertNull(closest(new Origin(UUID.randomUUID(), 0, 0), "a", List.of(stale)));
     }
 
     @Test
@@ -44,9 +43,9 @@ class NativeSearchTest {
         var a = make(-9000000, -28000000);
         var b = make(0, 0);
         var o = new Origin(uid, -9000000, -28000001);
-        assertEquals(a, closest(o, "a", List.of(b), a, false).target());
-        assertEquals(a, closest(o, "a", List.of(b, a), null, false).target());
-        assertTrue(closest(new Origin(uid, 0, 0), "a", List.of(b), null, false).atTarget());
+        assertEquals(b, closest(o, "a", List.of(b)).target());
+        assertEquals(a, closest(o, "a", List.of(b, a)).target());
+        assertTrue(closest(new Origin(uid, 0, 0), "a", List.of(b)).atTarget());
     }
 
     @Test
