@@ -4,11 +4,15 @@
 
 **Build a field guide that players unlock as they explore your Minecraft server.**
 
-v0.4.0 · Minecraft Java Edition **1.21.11** · Java **21** · Paper / Folia · [MIT](LICENSE)
+v0.5.2 · Minecraft Java Edition **1.21.11** · Java **21** · Paper / Folia · [MIT](LICENSE)
 
 **主要制作人 / Main creators**  Rosidis/罗西迪斯 · ChatGPT（AI 协作开发 / AI-assisted development）
 
-[下载 JAR / Download](https://github.com/rosidis-0721rosidis-0721/RosiCodex/releases/tag/v0.4.0) · [安装 / Install](#install) · [手动配置 / Configuration](#config) · [联动 / Integration](#link) · [排查 / Troubleshooting](#checks)
+[下载 JAR / Download](https://github.com/rosidis-0721rosidis-0721/RosiCodex/releases/tag/v0.5.2) · [安装 / Install](#install) · [手动配置 / Configuration](#config) · [联动 / Integration](#link) · [排查 / Troubleshooting](#checks)
+
+## 0.5.2 更新 / Changes in 0.5.2
+
+[史册与残篇配置教程 / Chronicle and manuscript guide](HISTORY.md) · 到访解锁、缺文遮挡、校验与热重载，不附带任何剧情。 / Visit-based unlocks, redacted passages, validation and live reload. No bundled lore.
 
 ## 0.4.0 更新 / Changes in 0.4.0
 
@@ -37,8 +41,8 @@ Builders know where their structures belong, why they exist and what lies inside
 
 ## 安装与使用 / Installation and use
 
-1. 使用 Java 21 和 Minecraft Java 1.21.11。面向 Paper、Folia 及其兼容分支。备份后停服，把 `RosiCodex-0.4.0.jar` 放入 `plugins/`。插件可以独立运行，无需额外资源包或 CraftEngine。  
-   Use Java 21 and Minecraft Java Edition 1.21.11. This build targets Paper, Folia and compatible forks. Back up and stop the server, then place `RosiCodex-0.4.0.jar` in `plugins/`. Standalone use requires no resource pack or CraftEngine installation.
+1. 使用 Java 21 和 Minecraft Java 1.21.11。面向 Paper、Folia 及其兼容分支。备份后停服，把 `RosiCodex-0.5.2.jar` 放入 `plugins/`。插件可以独立运行，无需额外资源包或 CraftEngine。  
+   Use Java 21 and Minecraft Java Edition 1.21.11. This build targets Paper, Folia and compatible forks. Back up and stop the server, then place `RosiCodex-0.5.2.jar` in `plugins/`. Standalone use requires no resource pack or CraftEngine installation.
 2. 完整启动，在控制台执行 `rosicodex status`。独立安装时看到零条目是正常的。配置文件为 `plugins/RosiCodex/catalog.yml`。  
    Start the server and run `rosicodex status` in the console. A fresh standalone installation should report zero entries. The configuration file is `plugins/RosiCodex/catalog.yml`.
 3. 游戏内输入 `/codex`。左键选择板块和标签，点击图标阅读成书。书页底部返回原目录。当前菜单与系统提示以中文为主，条目支持 UTF-8。  
@@ -189,5 +193,5 @@ AutoCloseable listenV1(Plugin owner, Consumer<Map<String,String>> listener);
   Back up `plugins/RosiCodex/data/`. Personal progress and cooldowns live in `progress.properties`, and coordinates in `locations.txt`. Keep both out of public repositories.
 - 若位置为空，确认当前维度、世界、结构 ID 与搜索设置。旧玩家的历史战绩无法从世界存档推算。  
   If lookup returns no results, check the dimension, world, structure ID and search settings. Past personal victories cannot be reconstructed from a world save.
-- 以 JDK 21 和 Maven 在项目根目录执行 `mvn clean verify`。产物为 `target/RosiCodex-0.4.0.jar`。本版完成了离线测试，具体服务端分支仍需实测。  
-  With JDK 21 and Maven, run `mvn clean verify` at the repository root. The output is `target/RosiCodex-0.4.0.jar`. This release has been tested offline. Verify it on your particular server build.
+- 以 JDK 21 和 Maven 在项目根目录执行 `mvn clean verify`。产物为 `target/RosiCodex-0.5.2.jar`。本版完成了离线测试，具体服务端分支仍需实测。  
+  With JDK 21 and Maven, run `mvn clean verify` at the repository root. The output is `target/RosiCodex-0.5.2.jar`. This release has been tested offline. Verify it on your particular server build.
