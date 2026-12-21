@@ -67,6 +67,7 @@ record Route(Section section, Tab tab, int page) {
         if (section == null) return List.of();
         return c.entries.values().stream()
                 .filter(e -> c.location(e).section() == section)
+                .filter(e -> tab != Tab.LOCATE || !e.price().isEmpty())
                 .filter(e -> tab == Tab.STATS || e.boss() == (tab == Tab.BOSS))
                 .toList();
     }

@@ -50,6 +50,38 @@ public final class RosiCodex extends JavaPlugin {
                     .getAsyncScheduler()
                     .runAtFixedRate(this, t -> save(), 5, 5, TimeUnit.SECONDS);
             registerCommand(
+                    "rosilock",
+                    (source, args) -> {
+                        var sender = source.getSender();
+                        String command = args.length == 0 ? "lock" : action(args[0]);
+                        if (command.equals("status")) {
+                            sender.sendMessage(admin(sender) ? status() : "需要图鉴管理权限。");
+                            return;
+                        }
+                        if (!(sender instanceof Player player)) {
+                            sender.sendMessage("rosilock status");
+                            return;
+                        }
+                        boolean known =
+                                Set.of("lock", "locate", "free", "target").contains(command);
+                        String key =
+                                String.join(
+                                        " ",
+                                        Arrays.copyOfRange(
+                                                args,
+                                                known && args.length != 0 ? 1 : 0,
+                                                args.length));
+                        player.getScheduler()
+                                .run(
+                                        this,
+                                        t -> {
+                                            if (!player.isOnline()) return;
+                                            if (command.equals("target")) menu.receipt(player);
+                                            else menu.lookup(player, key, command.equals("free"));
+                                        },
+                                        null);
+                    });
+            registerCommand(
                     "rosicodex",
                     List.of("codex", "rcodex"),
                     new BasicCommand() {
@@ -61,8 +93,7 @@ public final class RosiCodex extends JavaPlugin {
                         @Override
                         public void execute(CommandSourceStack source, String[] args) {
                             var s = source.getSender();
-                            String sub =
-                                    args.length == 0 ? "home" : args[0].toLowerCase(Locale.ROOT);
+                            String sub = args.length == 0 ? "home" : action(args[0]);
                             if (sub.equals("lost") && args.length > 1) {
                                 if (args.length != 2
                                         || !(args[1].equalsIgnoreCase("reload")
@@ -165,6 +196,27 @@ public final class RosiCodex extends JavaPlugin {
                                             RosiCodex.this,
                                             t -> {
                                                 if (!p.isOnline()) return;
+                                                if (args.length == 0 || sub.equals("home")) {
+                                                    menu.index(p);
+                                                    return;
+                                                }
+                                                if (sub.equals("help") || sub.equals("guide")) {
+                                                    menu.guide(p);
+                                                    return;
+                                                }
+                                                if (sub.equals("target")) {
+                                                    menu.receipt(p);
+                                                    return;
+                                                }
+                                                if (sub.equals("lock") || sub.equals("free")) {
+                                                    String id =
+                                                            String.join(
+                                                                    " ",
+                                                                    Arrays.copyOfRange(
+                                                                            args, 1, args.length));
+                                                    menu.lookup(p, id, sub.equals("free"));
+                                                    return;
+                                                }
                                                 if (sub.equals("lost")) {
                                                     menu.lostBook(p);
                                                     return;
@@ -202,6 +254,104 @@ public final class RosiCodex extends JavaPlugin {
             getLogger().log(Level.SEVERE, "启动失败，检查 catalog.yml、版本及数据目录", ex);
             throw new IllegalStateException(ex);
         }
+    }
+
+    static String action(String raw) {
+        return switch (raw.toLowerCase(Locale.ROOT)) {
+            case "锁定", "寻迹" -> "lock";
+            case "免费锁定" -> "free";
+            case "教程" -> "guide";
+            default -> raw.toLowerCase(Locale.ROOT);
+        };
+    }
+
+    record Page(
+            org.bukkit.plugin.Plugin owner,
+            Material icon,
+            String title,
+            java.util.function.Consumer<Player> action) {}
+
+    final Map<String, Page> pages = new java.util.concurrent.ConcurrentSkipListMap<>();
+
+    /** One landing page per provider. Do all permission checks in the provider as well. */
+    public synchronized AutoCloseable registerPageV1(
+            org.bukkit.plugin.Plugin owner,
+            Material icon,
+            String label,
+            java.util.function.Consumer<Player> action) {
+        if (!isEnabled()
+                || !owner.isEnabled()
+                || !icon.isItem()
+                || icon.isAir()
+                || label.isBlank()
+                || label.length() > 32) throw new IllegalArgumentException("Invalid menu entry");
+        pages.values().removeIf(p -> !p.owner().isEnabled());
+        if (pages.size() >= Route.CAPACITY && !pages.containsKey(owner.getName()))
+            throw new IllegalStateException("Menu full");
+        var page = new Page(owner, icon, label, Objects.requireNonNull(action));
+        pages.put(owner.getName(), page);
+        return () -> pages.remove(owner.getName(), page);
+    }
+
+    /** Versioned extension points. Callers need no access to our implementation classes. */
+    public Set<String> capabilitiesV1() {
+        return Set.of(
+                "directoryV1",
+                "registerPageV1",
+                "openLookupV1",
+                "listenPurchasesV1",
+                "recordV1",
+                "progressV1",
+                "listenV1");
+    }
+
+    public Map<String, Map<String, String>> directoryV1() {
+        var current = catalog;
+        return current == null || !isEnabled() ? Map.of() : current.directory();
+    }
+
+    /**
+     * Enqueue the standard player confirmation dialog. No coordinates, callback or automatic
+     * payment.
+     */
+    public boolean openLookupV1(Player player, String id) {
+        if (!isEnabled() || player == null || id == null || id.isBlank()) return false;
+        var current = catalog;
+        var entry = current == null ? null : current.structure(id);
+        if (entry == null || entry.price().isEmpty()) return false;
+        return player.getScheduler()
+                        .run(
+                                this,
+                                task -> {
+                                    if (isEnabled() && player.isOnline() && catalog == current)
+                                        menu.lookup(player, entry.id(), false);
+                                },
+                                null)
+                != null;
+    }
+
+    private final Map<org.bukkit.plugin.Plugin, java.util.function.Consumer<Map<String, String>>>
+            purchases = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Success notifications are separate from unlocks. Only the buyer receives a location. */
+    public AutoCloseable listenPurchasesV1(
+            org.bukkit.plugin.Plugin owner, java.util.function.Consumer<Map<String, String>> sink) {
+        if (!isEnabled() || !owner.isEnabled()) throw new IllegalStateException("Plugin disabled");
+        purchases.put(owner, sink);
+        return () -> purchases.remove(owner, sink);
+    }
+
+    void purchased(UUID buyer, String entry, long time) {
+        if (!purchases.isEmpty())
+            notifyListeners(
+                    purchases,
+                    Map.of(
+                            "player",
+                            buyer.toString(),
+                            "entry",
+                            entry,
+                            "time",
+                            Long.toString(time)));
     }
 
     private String readCandidate(String base) throws Exception {
@@ -260,7 +410,7 @@ public final class RosiCodex extends JavaPlugin {
         if (explore != null) explore.reset();
     }
 
-    private boolean admin(CommandSender s) {
+    static boolean admin(CommandSender s) {
         return s.isOp() || s.hasPermission("rosicodex.admin");
     }
 
@@ -287,6 +437,10 @@ public final class RosiCodex extends JavaPlugin {
                 + " · 首领 "
                 + c.list(true).size()
                 + " · 寻迹核验探索记录及目标区块"
+                + " · 已定价 "
+                + c.list(false).stream().filter(e -> !e.price().isEmpty()).count()
+                + " · 免费查询 "
+                + FreeLookup.PERMISSION
                 + " · 原版寻迹参数 "
                 + c.locateRadius
                 + " · 登记地点 "
@@ -295,7 +449,8 @@ public final class RosiCodex extends JavaPlugin {
                 + (c.linked ? "结构接口已连接 / Linked" : "独立模式 / Standalone")
                 + " · 板块（建筑/首领） "
                 + groups
-                + " · 旧接口同步 / Legacy sync " + c.synced
+                + " · 旧接口同步 / Legacy sync "
+                + c.synced
                 + " · "
                 + (fallback ? "目录已回退" : "目录正常")
                 + " · "
@@ -417,19 +572,25 @@ public final class RosiCodex extends JavaPlugin {
         if (opened.isEmpty() || listeners.isEmpty()) return;
         for (String key : opened) {
             var event = Map.of("player", user.toString(), "entry", key);
-            listeners.forEach(
-                    (owner, sink) -> {
-                        if (!owner.isEnabled()) {
-                            listeners.remove(owner, sink);
-                            return;
-                        }
-                        try {
-                            sink.accept(event);
-                        } catch (RuntimeException | LinkageError err) {
-                            getLogger().log(Level.WARNING, "图鉴监听器 " + owner.getName(), err);
-                        }
-                    });
+            notifyListeners(listeners, event);
         }
+    }
+
+    private void notifyListeners(
+            Map<org.bukkit.plugin.Plugin, java.util.function.Consumer<Map<String, String>>> channel,
+            Map<String, String> event) {
+        channel.forEach(
+                (owner, sink) -> {
+                    if (!owner.isEnabled()) {
+                        channel.remove(owner, sink);
+                        return;
+                    }
+                    try {
+                        sink.accept(event);
+                    } catch (RuntimeException | LinkageError | AssertionError err) {
+                        getLogger().log(Level.WARNING, "图鉴监听器 " + owner.getName(), err);
+                    }
+                });
     }
 
     private void save() {
@@ -443,6 +604,8 @@ public final class RosiCodex extends JavaPlugin {
     @Override
     public void onDisable() {
         listeners.clear();
+        purchases.clear();
+        pages.clear();
         save();
     }
 }

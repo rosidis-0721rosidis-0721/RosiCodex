@@ -21,10 +21,12 @@ import java.util.function.Consumer;
 final class Menu implements Listener {
     private final RosiCodex app;
     private final NativeSearch search;
+    private final FreeLookup adminSearch;
 
     Menu(RosiCodex app) {
         this.app = app;
         this.search = new NativeSearch(app);
+        this.adminSearch = new FreeLookup(app);
     }
 
     private static Component text(String s, NamedTextColor c) {
@@ -127,6 +129,246 @@ final class Menu implements Listener {
         return e.name();
     }
 
+    void index(Player p) {
+        var c = app.catalog;
+        var v = new View(p, c, c.title);
+        v.put(4, Material.WRITABLE_BOOK, c.title, GOLD, List.of("左键打开 · 选择板块后可翻页"), null);
+        v.put(
+                19,
+                Material.MAP,
+                "建筑",
+                GREEN,
+                List.of("› 浏览建筑与发现记录"),
+                q -> home(q, new Route(null, Tab.PLACES, 0)));
+        v.put(
+                21,
+                Material.DRAGON_HEAD,
+                "首领",
+                LIGHT_PURPLE,
+                List.of("› 查看首领及击败进度"),
+                q -> home(q, new Route(null, Tab.BOSS, 0)));
+        v.put(
+                23,
+                Material.COMPASS,
+                "付费寻迹",
+                AQUA,
+                List.of("确认费用后查找，成功才扣费", "› 选择建筑"),
+                q -> home(q, new Route(null, Tab.LOCATE, 0)));
+        v.put(
+                25,
+                Material.KNOWLEDGE_BOOK,
+                "我的旅程",
+                GOLD,
+                progress(p, null),
+                q -> home(q, new Route(null, Tab.STATS, 0)));
+        v.put(38, Material.PAPER, "使用教程", WHITE, List.of("› 探索、支付与回看"), this::guide);
+        v.put(40, Material.FILLED_MAP, "上次已购", AQUA, List.of("› 查看最近一笔成交"), this::receipt);
+        var h = app.history.get();
+        var lost = app.lost.get();
+        if (h != null) {
+            h.unlock(c, app.archive, p.getUniqueId());
+            v.put(
+                    42,
+                    Material.ENCHANTED_BOOK,
+                    "史册 · " + h.title(),
+                    GOLD,
+                    List.of("› 浏览章节"),
+                    q -> history(q, -1));
+        } else if (lost != null) {
+            v.put(
+                    42,
+                    Material.FEATHER,
+                    "佚书 · " + lost.title(),
+                    LIGHT_PURPLE,
+                    lost.summary(c, app.archive, p.getUniqueId()),
+                    this::lostBook);
+        }
+        var extensions =
+                app.pages.values().stream().filter(page -> page.owner().isEnabled()).toList();
+        if (extensions.size() == 1) page(v, 31, extensions.getFirst());
+        else if (!extensions.isEmpty())
+            v.put(
+                    31,
+                    Material.ENDER_EYE,
+                    "更多玩法",
+                    AQUA,
+                    extensions.stream().map(e -> "› " + e.title()).toList(),
+                    q -> {
+                        var more = new View(q, app.catalog, "图鉴 · 更多玩法");
+                        for (int slot = 0; slot < extensions.size(); slot++)
+                            page(more, Route.slot(slot, extensions.size()), extensions.get(slot));
+                        more.put(49, Material.BOOK, "返回首页", WHITE, List.of(), this::index);
+                        q.openInventory(more.inv);
+                    });
+        if (FreeLookup.allowed(p))
+            v.put(
+                    53,
+                    Material.SPYGLASS,
+                    "管理 · 免费查询",
+                    GOLD,
+                    List.of("› 查找登记点及原版结构", "包含已探索和售出地点"),
+                    q -> admin(q, 0));
+        v.put(49, Material.BARRIER, "关闭", RED, List.of(), Player::closeInventory);
+        p.openInventory(v.inv);
+    }
+
+    private void page(View v, int slot, RosiCodex.Page page) {
+        v.put(
+                slot,
+                page.icon(),
+                page.title(),
+                AQUA,
+                List.of("› 进入"),
+                p -> {
+                    if (!page.owner().isEnabled()
+                            || app.pages.get(page.owner().getName()) != page) {
+                        index(p);
+                        return;
+                    }
+                    p.closeInventory();
+                    try {
+                        page.action().accept(p);
+                    } catch (RuntimeException | LinkageError error) {
+                        p.sendMessage("这个页面暂时不可用。");
+                        app.getLogger()
+                                .log(
+                                        java.util.logging.Level.WARNING,
+                                        "Menu provider " + page.owner().getName(),
+                                        error);
+                    }
+                });
+    }
+
+    void guide(Player p) {
+        var v = new View(p, app.catalog, "图鉴 · 使用教程");
+        v.put(
+                11,
+                Material.MAP,
+                "1  探索",
+                GREEN,
+                List.of("选择板块，点击图标阅读条目。", "在生存或冒险模式到访可记录探索。", "› 浏览建筑"),
+                q -> home(q, new Route(null, Tab.PLACES, 0)));
+        v.put(
+                15,
+                Material.DRAGON_HEAD,
+                "2  挑战",
+                LIGHT_PURPLE,
+                List.of("击败已登记的首领会更新进度。", "具体解锁条件由服主配置。", "› 浏览首领"),
+                q -> home(q, new Route(null, Tab.BOSS, 0)));
+        v.put(
+                29,
+                Material.COMPASS,
+                "3  寻迹",
+                AQUA,
+                List.of("检查费用，确认后保持原位。", "找到合适地点后会自动扣除普通材料。", "不会传送或直接解锁条目。", "› 打开寻迹"),
+                q -> home(q, new Route(null, Tab.LOCATE, 0)));
+        v.put(
+                33,
+                Material.PAPER,
+                "4  回看",
+                GOLD,
+                List.of("用 /codex target 查看上次购买。", "仅保存最近一笔，不会再次收取材料。", "› 查看已购"),
+                this::receipt);
+        v.put(49, Material.BOOKSHELF, "返回首页", WHITE, List.of(), this::index);
+        p.openInventory(v.inv);
+    }
+
+    void receipt(Player p) {
+        var site = app.archive.receipt(p.getUniqueId()).orElse(null);
+        if (site == null) {
+            p.sendMessage("当前没有可回看的成交记录。");
+            return;
+        }
+        p.closeInventory();
+        if (!site.world().equals(p.getWorld().getUID())) {
+            var world = Bukkit.getWorld(site.world());
+            p.sendMessage(
+                    world == null
+                            ? "上次购买的世界暂未载入。"
+                            : "请在 " + world.getName() + " 使用 /codex target。");
+            return;
+        }
+        var e = app.catalog.entries.get(site.entry());
+        p.sendMessage(
+                text(
+                        "上次已购 · "
+                                + (e == null ? site.entry() : e.name())
+                                + " · X "
+                                + site.cx()
+                                + "  Z "
+                                + site.cz(),
+                        GOLD));
+    }
+
+    void lookup(Player p, String key, boolean free) {
+        if (free && !FreeLookup.allowed(p)) {
+            p.sendMessage(FreeLookup.DENIED);
+            return;
+        }
+        if (key.isBlank()) {
+            if (free) admin(p, 0);
+            else home(p, new Route(null, Tab.LOCATE, 0));
+            return;
+        }
+        var c = app.catalog;
+        var e = c.structure(key);
+        if (e == null) {
+            p.sendMessage("未找到唯一的建筑条目，请用完整 ID。");
+            return;
+        }
+        if (free) {
+            p.closeInventory();
+            adminSearch.find(p, c, e);
+            return;
+        }
+        if (e.price().isEmpty()) {
+            p.sendMessage("该建筑未开放付费寻迹。");
+            return;
+        }
+        find(p, e, new Route(c.location(e).section(), Tab.LOCATE, 0));
+    }
+
+    private void admin(Player p, int page) {
+        if (!FreeLookup.allowed(p)) {
+            p.closeInventory();
+            p.sendMessage(FreeLookup.DENIED);
+            return;
+        }
+        var c = app.catalog;
+        var list = c.list(false);
+        int pages = Route.pages(list.size());
+        int start = page * Route.CAPACITY;
+        var v = new View(p, c, "管理 · 免费查询   " + (page + 1) + " / " + pages);
+        v.put(
+                4,
+                Material.SPYGLASS,
+                "免费查询",
+                GOLD,
+                List.of("含已探索、未定价及已售坐标", "只查询当前世界，不传送或标记售出"),
+                null);
+        int count = Math.min(Route.CAPACITY, list.size() - start);
+        if (count == 0) v.put(22, Material.GRAY_DYE, "暂无建筑", GRAY, List.of(), null);
+        for (int i = 0; i < count; i++) {
+            var e = list.get(start + i);
+            boolean present = c.location(e).accepts(p.getWorld().getEnvironment());
+            v.put(
+                    Route.slot(i, count),
+                    e.icon(),
+                    e.name(),
+                    present ? AQUA : GRAY,
+                    List.of(e.id(), c.location(e).label(), present ? "› 免费查找" : "请先切换维度"),
+                    q -> {
+                        q.closeInventory();
+                        adminSearch.find(q, c, e);
+                    });
+        }
+        if (page > 0) v.put(45, Material.ARROW, "上一页", WHITE, List.of(), q -> admin(q, page - 1));
+        if (page + 1 < pages)
+            v.put(53, Material.ARROW, "下一页", WHITE, List.of(), q -> admin(q, page + 1));
+        v.put(49, Material.BOOKSHELF, "返回首页", GOLD, List.of(), this::index);
+        p.openInventory(v.inv);
+    }
+
     private void home(Player p, Route route) {
         var c = app.catalog;
         var v = new View(p, c, c.title + " · " + route.tab().title);
@@ -139,7 +381,8 @@ final class Menu implements Listener {
                 null);
         for (Section sec : Section.values()) {
             var dest = route.in(sec);
-            var buildings = dest.tab(Tab.PLACES).entries(c);
+            var buildings =
+                    dest.tab(route.tab() == Tab.LOCATE ? Tab.LOCATE : Tab.PLACES).entries(c);
             var bosses = dest.tab(Tab.BOSS).entries(c);
             List<String> lore = new ArrayList<>();
             if (buildings.isEmpty()) lore.add("暂无");
@@ -157,21 +400,8 @@ final class Menu implements Listener {
                     lore,
                     q -> show(q, dest));
         }
-        var h = app.history.get();
-        if (h != null) {
-            var id = p.getUniqueId();
-            h.unlock(c, app.archive, id);
-            v.put(
-                    31,
-                    Material.ENCHANTED_BOOK,
-                    "史册 · " + h.title(),
-                    GOLD,
-                    List.of("序章 · 旅人可读", "已复原纪元  " + h.count(app.archive, id) + " / 7", "› 打开史册"),
-                    q -> history(q, -1));
-        }
-        if (h == null && app.lost.get() != null) v.put(31, Material.FEATHER, "佚书 · " + app.lost.get().title(), LIGHT_PURPLE, app.lost.get().summary(c, app.archive, p.getUniqueId()), this::lostBook);
         v.put(40, Material.KNOWLEDGE_BOOK, "全册进度", AQUA, progress(p, null), null);
-        v.put(49, Material.BARRIER, "合上书卷", RED, List.of(), Player::closeInventory);
+        v.put(49, Material.BOOKSHELF, "返回首页", GOLD, List.of(), this::index);
         p.openInventory(v.inv);
     }
 
@@ -252,13 +482,7 @@ final class Menu implements Listener {
                 AQUA,
                 List.of("七卷可以按任意顺序找回", "序章不计入进度", "阅读不会消耗物品"),
                 null);
-        v.put(
-                49,
-                Material.BOOKSHELF,
-                "返回图鉴",
-                GOLD,
-                List.of(),
-                q -> home(q, new Route(null, Tab.PLACES, 0)));
+        v.put(49, Material.BOOKSHELF, "返回图鉴", GOLD, List.of(), this::index);
         p.openInventory(v.inv);
     }
 
@@ -341,7 +565,8 @@ final class Menu implements Listener {
             long first = a.first(id, e.id());
             int kills = a.kills(id, e.id());
             var lines = new ArrayList<String>();
-            lines.add(e.boss() ? c.entries.get(e.parent()).name() : e.where());
+            if (route.tab() != Tab.LOCATE)
+                lines.add(e.boss() ? c.entries.get(e.parent()).name() : e.where());
             if (e.boss() && sec == Section.SPECIAL) lines.add("生成维度 · " + c.location(e).label());
             boolean done = e.boss() ? kills > 0 : first > 0;
             boolean locating = route.tab() == Tab.LOCATE;
@@ -349,11 +574,8 @@ final class Menu implements Listener {
                     !e.price().isEmpty() && c.location(e).accepts(p.getWorld().getEnvironment());
             if (locating) {
                 e.price().forEach((m, n) -> lines.add(Price.label(m) + " × " + n));
-                if (!e.price().isEmpty()) lines.add("过滤已有探索及售出记录，未找到不收费");
-                lines.add(
-                        e.price().isEmpty()
-                                ? "未开放定位"
-                                : !available ? "请前往对应维度，当前不扣费" : "› 查看报价，不会立即扣款");
+                lines.add("过滤已有探索及售出记录，未找到不收费");
+                lines.add(!available ? "请前往对应维度，当前不扣费" : "› 查看费用，确认后才查找");
             } else {
                 if (e.boss())
                     lines.add(
@@ -385,7 +607,10 @@ final class Menu implements Listener {
                 "返回四大板块",
                 AQUA,
                 List.of("› " + c.title),
-                q -> home(q, new Route(null, Tab.PLACES, 0)));
+                q -> home(q, new Route(null, route.tab(), 0)));
+        v.put(47, Material.BOOK, "图鉴首页", GOLD, List.of(), this::index);
+        if (route.tab() == Tab.LOCATE)
+            v.put(51, Material.MAP, "上次已购", AQUA, List.of("› 查看最近一笔成交"), this::receipt);
         if (route.page() > 0)
             v.put(
                     45,
@@ -406,7 +631,9 @@ final class Menu implements Listener {
     }
 
     private boolean ready(Player p) {
-        if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE) {
+        if (p.isDead()
+                || (p.getGameMode() != GameMode.SURVIVAL
+                        && p.getGameMode() != GameMode.ADVENTURE)) {
             p.sendMessage("请以生存或冒险模式使用寻迹。");
             return false;
         }
@@ -428,14 +655,10 @@ final class Menu implements Listener {
             return;
         }
         if (e.price().isEmpty() || !ready(p)) return;
-        p.closeInventory();
-        search.begin(p, e, offer -> quote(p, e, offer, route));
-    }
-
-    private void quote(Player p, Catalog.Entry e, NativeSearch.Offer offer, Route route) {
-        var site = offer.target();
-        var v = new View(p, app.catalog, "确认寻迹 · " + e.name());
-        long deadline = System.currentTimeMillis() + 30000;
+        var v = new View(p, app.catalog, "确认费用 · " + e.name());
+        Location at = p.getLocation();
+        var origin = new NativeSearch.Origin(p.getWorld().getUID(), at.getBlockX(), at.getBlockZ());
+        long expires = System.currentTimeMillis() + 30000;
         int slot = 10;
         for (var cost : e.price().entrySet()) {
             if (slot == 17) slot = 19;
@@ -447,69 +670,95 @@ final class Menu implements Listener {
                     List.of("普通原版材料 · 从主背包及快捷栏扣除"),
                     null);
         }
-        v.put(
-                4,
-                e.icon(),
-                e.name(),
-                AQUA,
-                List.of(
-                        offer.nativePoint() ? "原版定位 · 核验目标区块" : "本世界已登记的遗迹 · 核验目标区块",
-                        "距查询点约 " + offer.blocks() + " 格（水平距离）",
-                        "坐标仅售一次 · 历史记录可能不全，途中可能被抢先",
-                        "付款前再次核验，不保证有剩余物资",
-                        "仅提供坐标，不传送，不自动解锁",
-                        "报价有效 30 秒，移动到其他方块需重新查询"),
-                null);
+        v.put(4, e.icon(), e.name(), AQUA, terms(), null);
         v.put(
                 30,
                 Material.RED_STAINED_GLASS_PANE,
                 "取消",
                 RED,
-                List.of("不会扣除材料"),
+                List.of("不查找，不扣费"),
                 q -> show(q, route));
         v.put(
                 32,
                 Material.LIME_STAINED_GLASS_PANE,
-                "确认支付全部材料",
+                "确认查找并购买",
                 GREEN,
-                List.of("› 复核通过后扣费，购买坐标"),
+                List.of("› 确认后查找，成功自动扣除全部材料"),
                 q -> {
                     q.closeInventory();
                     if (app.catalog != v.version
-                            || System.currentTimeMillis() >= deadline
-                            || !q.getWorld().getUID().equals(site.world())
-                            || !app.catalog.location(e).accepts(q.getWorld().getEnvironment())) {
-                        q.sendMessage("报价已失效，未扣费。");
+                            || System.currentTimeMillis() >= expires
+                            || !origin.matches(q.getLocation())
+                            || !v.version.location(e).accepts(q.getWorld().getEnvironment())) {
+                        q.sendMessage("确认已失效，未扣费。");
                         return;
                     }
                     if (!ready(q)) return;
-                    var l = q.getLocation();
-                    if (!offer.validAt(l.getWorld().getUID(), l.getBlockX(), l.getBlockZ())) {
-                        q.sendMessage("位置已变，请从当前位置重新寻迹，未扣费。");
+                    if (!Price.available(q.getInventory(), e.price())) {
+                        q.sendMessage("普通原版材料不足，未发起查询。");
                         return;
                     }
-                    if (search.inside(q, e) || offer.atTarget()) {
-                        q.sendMessage("已到达遗迹，未扣费。");
-                        return;
-                    }
-                    search.recheck(q, e, offer, v.version, deadline, () -> {
-                        if (!ready(q)) return;
-                        var result = app.archive.sell(site, q.getUniqueId(),
-                                System.currentTimeMillis(), v.version.cooldown * 1000L,
-                                () -> Price.pay(q.getInventory(), e.price()));
-                        if (result == Archive.Checkout.INSUFFICIENT) {
-                            q.sendMessage("材料不足或带有自定义数据，未扣费。");
-                            return;
-                        }
-                        if (result != Archive.Checkout.SOLD) {
-                            q.sendMessage("该地点已被探索、已售出或仍在冷却，未扣费。");
-                            return;
-                        }
-                        q.sendMessage(text("✦ " + e.name() + "  ·  " + q.getWorld().getName()
-                                + "  ·  " + offer.coordinates(), GOLD));
-                        q.sendMessage(text("仅供导航，不能直接传送。请及时前往。", YELLOW));
-                    });
+                    startLookup(q, e, v.version);
                 });
         p.openInventory(v.inv);
+    }
+
+    private void startLookup(Player player, Catalog.Entry entry, Catalog version) {
+        long deadline = System.currentTimeMillis() + 30000;
+        search.begin(
+                player,
+                entry,
+                offer ->
+                        search.recheck(
+                                player,
+                                entry,
+                                offer,
+                                version,
+                                deadline,
+                                () -> checkout(player, entry, version, offer)));
+    }
+
+    private void checkout(
+            Player player, Catalog.Entry entry, Catalog version, NativeSearch.Offer offer) {
+        if (!ready(player)) return;
+        long paidAt = System.currentTimeMillis();
+        var user = player.getUniqueId();
+        var result =
+                app.archive.sell(
+                        offer.target(),
+                        user,
+                        paidAt,
+                        version.cooldown * 1000L,
+                        () ->
+                                app.catalog == version
+                                        && Price.pay(player.getInventory(), entry.price()));
+        if (result != Archive.Checkout.SOLD) {
+            player.sendMessage("材料、地点或冷却已变化，未扣费。");
+            return;
+        }
+        player.sendMessage(
+                text(
+                        "✦ "
+                                + entry.name()
+                                + " · "
+                                + player.getWorld().getName()
+                                + " · "
+                                + offer.coordinates()
+                                + " · 水平距离 "
+                                + offer.blocks()
+                                + " 格",
+                        GOLD));
+        player.sendMessage(text("使用 /codex target 回看最近一笔。", YELLOW));
+        app.purchased(user, entry.id(), paidAt);
+    }
+
+    /** No candidate has been queried when building this screen. */
+    static List<String> terms() {
+        return List.of(
+                "确认后保持原位，最多等待 30 秒。",
+                "查找并复核成功后自动支付，失败不扣费。",
+                "成交后显示坐标和距离。",
+                "不传送，不保证剩余物资或自动解锁。",
+                "请在 30 秒内确认。");
     }
 }

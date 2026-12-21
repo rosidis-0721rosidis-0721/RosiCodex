@@ -29,7 +29,7 @@ final class Catalog {
 
     final String title;
     final int cooldown, locateRadius;
-    final Map<String,Integer> spacingByKey = new HashMap<>();
+    final Map<String, Integer> spacingByKey = new HashMap<>();
     final Map<String, Entry> entries = new LinkedHashMap<>(),
             byKey = new HashMap<>(),
             byChest = new HashMap<>(),
@@ -49,6 +49,63 @@ final class Catalog {
 
     String resolve(String key) {
         return bindings.getOrDefault(key, key);
+    }
+
+    Entry structure(String input) {
+        String token = input.strip();
+        String key = token.toLowerCase(Locale.ROOT);
+        Entry exact = entries.get(resolve(key));
+        if (exact == null) exact = byKey.get(key);
+        if (exact != null) return exact.boss() ? null : exact;
+        var matches =
+                entries.values().stream()
+                        .filter(e -> !e.boss() && e.name().equalsIgnoreCase(token))
+                        .limit(2)
+                        .toList();
+        if (!matches.isEmpty()) return matches.size() == 1 ? matches.getFirst() : null;
+        if (token.isBlank() || key.contains(":")) return null;
+        var aliases =
+                entries.values().stream()
+                        .filter(
+                                e ->
+                                        !e.boss()
+                                                && (e.id().endsWith(":" + key)
+                                                        || e.name()
+                                                                .split(" · ", 2)[0]
+                                                                .equalsIgnoreCase(token)
+                                                        || e.keys().stream()
+                                                                .anyMatch(
+                                                                        k ->
+                                                                                k.endsWith(
+                                                                                        ":"
+                                                                                                + key))))
+                        .limit(2)
+                        .toList();
+        return aliases.size() == 1 ? aliases.getFirst() : null;
+    }
+
+    Map<String, Map<String, String>> directory() {
+        var result = new LinkedHashMap<String, Map<String, String>>();
+        entries.forEach(
+                (id, e) ->
+                        result.put(
+                                id,
+                                Map.of(
+                                        "name",
+                                        e.name(),
+                                        "kind",
+                                        e.boss() ? "boss" : "structure",
+                                        "parent",
+                                        e.parent(),
+                                        "section",
+                                        location(e).section().token(),
+                                        "lookup",
+                                        Boolean.toString(!e.boss() && !e.price().isEmpty()),
+                                        "keys",
+                                        String.join(",", e.keys()),
+                                        "chests",
+                                        String.join(",", e.chests()))));
+        return Collections.unmodifiableMap(result);
     }
 
     boolean linked;

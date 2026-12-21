@@ -19,3 +19,13 @@
 /data/
 /locations.txt
 /progress.properties
+
+# Local content and media
+*.nbs
+*.wav
+*.mp3
+*.ogg
+*.png
+/skins/
+/music/
+/world*/

@@ -131,12 +131,17 @@ final class Archive {
     }
 
     Site nearest(UUID world, String entry, int x, int z) {
+        return nearestInside(world, entry, x, z, ignored -> true);
+    }
+
+    Site nearestInside(
+            UUID world, String entry, int x, int z, java.util.function.Predicate<Site> inside) {
         Site best = null;
         double min = Double.POSITIVE_INFINITY;
         for (var s : byEntry.getOrDefault(entry, Set.of())) {
             if (!s.world.equals(world)) continue;
             double d = s.distance(x, z);
-            if (d < min) {
+            if (d < min && inside.test(s)) {
                 min = d;
                 best = s;
             }
@@ -241,6 +246,17 @@ final class Archive {
         mark(FreshSites.USED + world + "/" + (x & -64) + "/" + (z & -64));
     }
 
+    // Written under the same monitor as the sale and the cooldown. Legacy sales have no receipt.
+    synchronized Optional<Site> receipt(UUID user) {
+        String value = state.get(user + ".receipt");
+        if (value == null) return Optional.empty();
+        try {
+            return Optional.of(Site.read(value));
+        } catch (IllegalArgumentException bad) {
+            return Optional.empty();
+        }
+    }
+
     enum Checkout { SOLD, UNAVAILABLE, INSUFFICIENT }
 
     synchronized Checkout sell(Site site,UUID user,long time,long cooldown,
@@ -249,6 +265,7 @@ final class Archive {
         if(!payment.getAsBoolean()) return Checkout.INSUFFICIENT;
         freshness.sold(site);
         mark(FreshSites.SOLD+FreshSites.key(site));
+        state.put(user + ".receipt", site.serialize());
         paid(user,time);
         return Checkout.SOLD;
     }

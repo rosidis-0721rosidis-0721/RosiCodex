@@ -26,6 +26,15 @@ final class Price {
     }
 
     static boolean pay(PlayerInventory inventory, Map<Material, Integer> bill) {
+        return check(inventory, bill, true);
+    }
+
+    static boolean available(PlayerInventory inventory, Map<Material, Integer> bill) {
+        return check(inventory, bill, false);
+    }
+
+    private static boolean check(
+            PlayerInventory inventory, Map<Material, Integer> bill, boolean commit) {
         var stacks = inventory.getStorageContents();
         Material[] types = new Material[stacks.length];
         int[] amounts = new int[types.length];
@@ -39,6 +48,7 @@ final class Price {
         }
         int[] take = plan(bill, types, amounts);
         if (take == null) return false;
+        if (!commit) return true;
         for (int i = 0; i < take.length; i++)
             if (take[i] != 0) {
                 int n = amounts[i] - take[i];

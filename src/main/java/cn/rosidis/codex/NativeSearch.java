@@ -233,16 +233,11 @@ final class NativeSearch {
                         version.locateRadius,waves++,seed));
                     if(!queue.isEmpty()){schedule();return;}
                 }
-                String reason;
-                if(savedOnly && used==0 && activeChunks==0 && unknown==0)reason="没有可核验的登记地点";
-                else if(!savedOnly && registered.isEmpty())reason="此世界未注册对应结构，请联系管理员检查建筑包";
-                else if(unknown>0)reason="部分目标存档无法核验，未找到其他合适遗迹";
-                else if(used>0||activeChunks>0)reason="没有合适遗迹（探索或已售 "+used+" 处，目标区块有活动 "+activeChunks+" 处）";
-                else if(atOrigin>0)reason="仅找到脚下的遗迹";
-                else if(border>0)reason="世界边界内没有找到合适的遗迹";
-                else if(invalid>0)reason="未找到遗迹，部分结构 ID 无效或不匹配";
-                else reason="本次原版定位没有返回遗迹，可换个位置再试";
-                stop(reason);
+                // Keep rejection reasons and candidate counts on the server.
+                stop(
+                        !savedOnly && registered.isEmpty()
+                                ? "此世界未注册对应结构，请联系管理员检查建筑包"
+                                : "本次没有找到可核验的合适遗迹");
                 app.getLogger().info("寻迹无报价 · "+entry.id()+" · 调用 "+calls+" · 不同地点 "+seen.size()
                     +" · 重复 "+duplicates+" · 探索或已售 "+used+" · 目标区块有活动 "+activeChunks
                     +" · 存档未知 "+unknown+" · 边界或世界不符 "+border+" · 结构异常 "+invalid+" · 原地 "+atOrigin);
