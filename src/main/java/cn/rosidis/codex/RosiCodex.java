@@ -21,21 +21,20 @@ public final class RosiCodex extends JavaPlugin {
     HistoryStore history;
     LostStore lost;
     private Explore explore;
-    private Path path;
+    private Path home, path;
     private volatile boolean fallback;
 
     @Override
     public void onEnable() {
         try {
-            var dir = getDataFolder().toPath();
-            Files.createDirectories(dir);
-            path = dir.resolve("catalog.yml");
-            if (Files.notExists(path)) saveResource("catalog.yml", false);
-            archive = new Archive(dir.resolve("data"));
+            home = PublicLayout.open(getDataFolder().toPath());
+            path = home.resolve("config/codex.yml");
+            PublicLayout.installDefault(path, getResource("catalog.yml"));
+            archive = new Archive(home.resolve("players/codex"), home.resolve("worlds"));
             loadCatalog();
-            history = new HistoryStore(dir);
+            history = new HistoryStore(home.resolve("stories"), home.resolve("system/cache"));
             history.init(catalog, msg -> getLogger().warning(msg));
-            lost = new LostStore(dir);
+            lost = new LostStore(home.resolve("stories"));
             lost.init(catalog, msg -> getLogger().warning(msg));
             menu = new Menu(this);
             explore = new Explore(this);
@@ -251,7 +250,7 @@ public final class RosiCodex extends JavaPlugin {
                     });
             getLogger().info(status());
         } catch (Exception | LinkageError ex) {
-            getLogger().log(Level.SEVERE, "启动失败，检查 catalog.yml、版本及数据目录", ex);
+            getLogger().log(Level.SEVERE, "启动失败，检查 config/codex.yml、版本及数据目录", ex);
             throw new IllegalStateException(ex);
         }
     }
@@ -358,7 +357,7 @@ public final class RosiCodex extends JavaPlugin {
         var options = Catalog.parse(base);
         if (options.containsKey("auto-sync") && !(options.get("auto-sync") instanceof Boolean))
             throw new IOException("auto-sync 需要 true 或 false");
-        var external = JournalImport.local(path.getParent());
+        var external = JournalImport.local(home.resolve("stories"));
         var target = getServer().getPluginManager().getPlugin("RosiStructGPT");
         if (!Boolean.FALSE.equals(options.get("auto-sync"))
                 && target != null
@@ -374,7 +373,7 @@ public final class RosiCodex extends JavaPlugin {
 
     private void loadCatalog() throws IOException {
         String base = Files.readString(path);
-        Path saved = path.resolveSibling("journal-cache.yml");
+        Path saved = home.resolve("system/cache/journal-cache.yml");
         Catalog next;
         String combined;
         try {
@@ -394,7 +393,7 @@ public final class RosiCodex extends JavaPlugin {
             combined = null;
         }
         if (combined != null) {
-            Path tmp = Files.createTempFile(path.getParent(), "journal-", ".tmp");
+            Path tmp = Files.createTempFile(saved.getParent(), "journal-", ".tmp");
             try {
                 Files.writeString(tmp, combined);
                 Files.move(tmp, saved, StandardCopyOption.REPLACE_EXISTING);

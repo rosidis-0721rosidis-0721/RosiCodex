@@ -4,11 +4,39 @@
 
 **Build a field guide that players unlock as they explore your Minecraft server.**
 
-v0.6.0 · Minecraft Java Edition **1.21.11** · Java **21** · Paper / Folia · [MIT](LICENSE)
+v0.7.0 · Minecraft Java Edition **1.21.11** · Java **21** · Paper / Folia · [MIT](LICENSE)
 
 **主要制作人 / Main creators**  Rosidis/罗西迪斯 · ChatGPT（AI 协作开发 / AI-assisted development）
 
 [历史发行 / Releases](https://github.com/rosidis-0721rosidis-0721/RosiCodex/releases) · [安装 / Install](#install) · [手动配置 / Configuration](#config) · [联动 / Integration](#link) · [排查 / Troubleshooting](#checks)
+
+## 0.7.0 文件迁移 / Storage upgrade
+
+玩家进度、地点索引、史册和缓存分开存放。旧文件来自 `plugins/RosiCodex/`。首次迁移时已有的进度文件或地点索引如果在后续启动时丢失，插件会报错。请停服恢复最近的完整备份。
+
+Player progress, locations, stories and caches have separate paths. The upgrade reads `plugins/RosiCodex/`. If a progress or location file present at migration goes missing later, startup reports it. Restore the most recent complete backup with the server stopped.
+
+| 旧目录内 / Legacy path | 相对于 `plugins/rosidis/public/` / New relative path |
+|---|---|
+| `catalog.yml` | `config/codex.yml` |
+| `data/progress.properties` | `players/codex/progress.properties` |
+| `data/locations.txt` | `worlds/locations.txt` |
+| `history.yml` | `stories/history.yml` |
+| `lost-book.yml` | `stories/lost-book.yml` |
+| `history-last-good.yml` | `system/cache/history-last-good.yml` |
+| `journal-cache.yml` | `system/cache/journal-cache.yml` |
+| `packs/` | `stories/packs/` |
+
+1. 停服并备份插件目录和世界。首次迁移需额外空间存放备份和工作副本。替换 JAR，完整启动。每个插件可独立升级。<br>
+   Stop the server and back up plugins and worlds. Allow disk space for both a snapshot and a working copy. Replace the JAR and start the server. Each plugin upgrades independently.
+2. 有旧文件时，先按新路径生成 `backups/codex-v1/files/` 和 `SHA256SUMS`。在 `backups/codex-v1/` 下运行 `sha256sum -c SHA256SUMS` 可核对快照。源文件保持原样。<br>
+   The first migration snapshots legacy files under their new paths. Run `sha256sum -c SHA256SUMS` in `backups/codex-v1/` to verify that snapshot. Originals stay in place.
+3. 符号链接、不同内容的同名文件或校验失败会中止迁移。根据日志检查冲突后重启。保留 `system/migration/codex-v1.done`。完成后只编辑新目录。<br>
+   Links, differing files at the same path or failed checks stop migration. Resolve the reported conflict and restart. Keep `system/migration/codex-v1.done`. Edit only the new paths once complete.
+
+首次快照只反映升级时的状态。平时请备份整个 `plugins/rosidis/public/` 和世界。回滚前先保存最新进度，再恢复同一时间点的插件、配置和存档。
+
+The snapshot covers the upgrade only. Back up the entire `plugins/rosidis/public/` tree and worlds regularly. Preserve new progress before restoring a matched set of plugins, data and worlds.
 
 ## 0.6.0 更新 / Changes in 0.6.0
 
@@ -63,10 +91,10 @@ Builders know where their structures belong, why they exist and what lies inside
 
 ## 安装与使用 / Installation and use
 
-1. 使用 Java 21 和 Minecraft Java 1.21.11。面向 Paper、Folia 及其兼容分支。备份后停服，把 `RosiCodex-0.6.0.jar` 放入 `plugins/`。插件可以独立运行，无需额外资源包或 CraftEngine。<br>
-   Use Java 21 and Minecraft Java Edition 1.21.11. This build targets Paper, Folia and compatible forks. Back up and stop the server, then place `RosiCodex-0.6.0.jar` in `plugins/`. Standalone use requires no resource pack or CraftEngine installation.
-2. 完整启动，在控制台执行 `rosicodex status`。独立安装时看到零条目是正常的。配置文件为 `plugins/RosiCodex/catalog.yml`。  
-   Start the server and run `rosicodex status` in the console. A fresh standalone installation should report zero entries. The configuration file is `plugins/RosiCodex/catalog.yml`.
+1. 使用 Java 21 和 Minecraft Java 1.21.11。面向 Paper、Folia 及其兼容分支。备份后停服，把 `RosiCodex-0.7.0.jar` 放入 `plugins/`。插件可以独立运行，无需额外资源包或 CraftEngine。<br>
+   Use Java 21 and Minecraft Java Edition 1.21.11. This build targets Paper, Folia and compatible forks. Back up and stop the server, then place `RosiCodex-0.7.0.jar` in `plugins/`. Standalone use requires no resource pack or CraftEngine installation.
+2. 完整启动，在控制台执行 `rosicodex status`。独立安装时看到零条目是正常的。配置文件为 `plugins/rosidis/public/config/codex.yml`。<br>
+   Start the server and run `rosicodex status` in the console. A fresh standalone installation should report zero entries. The configuration file is `plugins/rosidis/public/config/codex.yml`.
 3. 游戏内输入 `/codex`。先在首页选择用途，再左键选择板块和标签，点击图标阅读成书。书页底部返回原目录。当前菜单与系统提示以中文为主，条目支持 UTF-8。<br>
    Run `/codex` in game. Pick a task on the home page, choose a section and tab and click an icon to read a book. The link at the bottom of each page returns to the previous list. Menus and system messages are primarily in Chinese. Entry text supports UTF-8.
 
@@ -158,12 +186,12 @@ bosses:
 
 ## 与 RosiStructGPT 联动 / Connecting RosiStructGPT
 
-1. 安装 [RosiStructGPT 1.11.0](https://github.com/rosidis-0721rosidis-0721/RosiStructGPT)，保留 `auto-sync: true`，使用 `plugins/rosidis/buildings/` 或 `plugins/rosidis/packs/` 添加自己的内容。完整重启后，RosiCodex 在本服内存中导入条目，不改写 `catalog.yml`。<br>
-   Install [RosiStructGPT 1.11.0](https://github.com/rosidis-0721rosidis-0721/RosiStructGPT), leave `auto-sync: true` enabled and add your own content to `plugins/rosidis/buildings/` or `plugins/rosidis/packs/`. After a full restart, RosiCodex imports entries locally in memory and leaves `catalog.yml` untouched.
+1. 安装 [RosiStructGPT 1.12.0](https://github.com/rosidis-0721rosidis-0721/RosiStructGPT)，保留 `auto-sync: true`，使用 `plugins/rosidis/public/structures/local/` 或 `plugins/rosidis/public/structures/packs/` 添加自己的内容。完整重启后，RosiCodex 在本服内存中导入条目，不改写 `config/codex.yml`。<br>
+   Install [RosiStructGPT 1.12.0](https://github.com/rosidis-0721rosidis-0721/RosiStructGPT), leave `auto-sync: true` enabled and add your own content to `plugins/rosidis/public/structures/local/` or `plugins/rosidis/public/structures/packs/`. After a full restart, RosiCodex imports entries locally in memory and leaves `config/codex.yml` untouched.
 2. 每个启用的住宅和模块中的每个结构定义各生成一条基础资料。仅有模板池或 NBT 文件不会新增条目。住宅可在 `building.yml` 设 `codex: false`。未知群系规则默认归入“特殊”，管理员可手动调整。条目不会自动获得价格、剧情或首领。  
    Each enabled house and each module structure definition produces a basic entry. Template pools and NBT files alone do not create entries. Set `codex: false` in a house’s `building.yml` to exclude it. Unknown biome rules use Special until overridden. Prices, stories and bosses are not invented automatically.
-3. 使用 `/codex ids` 获取自动 ID，手写条目时保留它和原识别键。相同 ID、结构键或专属箱子战利品表的手写条目优先。为手写父条目添加首领时使用 `detect: "encounter:<profile_id>"`，其中模板 ID 来自 `plugins/rosidis/encounters.yml`。  
-   Use `/codex ids` to find the generated ID. Keep that ID and its detection keys when writing a manual override. Manual entries take priority on matching IDs, structure keys or chest loot tables. To link a boss to a manually defined parent, use `detect: "encounter:<profile_id>"` with a profile from `plugins/rosidis/encounters.yml`.
+3. 使用 `/codex ids` 获取自动 ID，手写条目时保留它和原识别键。相同 ID、结构键或专属箱子战利品表的手写条目优先。为手写父条目添加首领时使用 `detect: "encounter:<profile_id>"`，其中模板 ID 来自 `plugins/rosidis/public/bosses/encounters.yml`。<br>
+   Use `/codex ids` to find the generated ID. Keep that ID and its detection keys when writing a manual override. Manual entries take priority on matching IDs, structure keys or chest loot tables. To link a boss to a manually defined parent, use `detect: "encounter:<profile_id>"` with a profile from `plugins/rosidis/public/bosses/encounters.yml`.
 4. 在控制台检查 `rosistructgpt` 和 `rosicodex status`。修改图鉴后可重读图鉴。修改生成模板或结构定义需完整重启。未连接时可独立使用手写目录。  
    Check `rosistructgpt` and `rosicodex status` in the console. Reload the journal after editing its configuration. Changes to generation templates or structure definitions require a full restart. Manual entries work without the integration.
 
@@ -171,9 +199,9 @@ bosses:
 
 ## 组合条件与接口 / Conditions and API
 
-保留 `plugins/RosiCodex/catalog.yml`。单独图鉴模块放在 `plugins/RosiCodex/packs/*.yml`，使用相同的 structures 和 bosses 字段。模块 ID 使用命名空间，例如 `example:entry`。若同一模块已经通过结构插件导入，请勿再次安装。下方是条件语法，请按自己的条目 ID 替换引用。
+保留 `plugins/rosidis/public/config/codex.yml`。单独图鉴模块放在 `plugins/rosidis/public/stories/packs/*.yml`，使用相同的 structures 和 bosses 字段。模块 ID 使用命名空间，例如 `example:entry`。若同一模块已经通过结构插件导入，请勿再次安装。下方是条件语法，请按自己的条目 ID 替换引用。
 
-Keep `plugins/RosiCodex/catalog.yml`. Standalone journal modules belong in `plugins/RosiCodex/packs/*.yml` and use the same structures and bosses fields. Module IDs use a namespace, such as `example:entry`. Install a module only once, either locally or through structure sync. Replace references in the following condition with your actual entry IDs.
+Keep `plugins/rosidis/public/config/codex.yml`. Standalone journal modules belong in `plugins/rosidis/public/stories/packs/*.yml` and use the same structures and bosses fields. Module IDs use a namespace, such as `example:entry`. Install a module only once, either locally or through structure sync. Replace references in the following condition with your actual entry IDs.
 
 ```yaml
 unlock:
@@ -234,20 +262,20 @@ Check method names with `capabilitiesV1()`. On older builds, check the individua
 
 ### 升级与检查 / Upgrade and checks
 
-1. 停服备份，保留原有的 `catalog.yml` 和 `data/`，只替换 JAR，完整重启。使用 `rosicodex ids` 查看生效的 ID。<br>
-   Stop the server, make a backup, keep the existing `catalog.yml` and `data/`, replace the JAR and restart. Run `rosicodex ids` to see active IDs.
+1. 停服备份，保留所有旧文件，只替换 JAR，完整重启。使用 `rosicodex ids` 查看生效的 ID。<br>
+   Stop the server, make a backup, retain all legacy files, replace the JAR and restart. Run `rosicodex ids` to see active IDs.
 2. 格式 1 和 2 的条目会按结构键、专属战利品表或识别器匹配手写条目。必要时在顶层设置 `bindings: {'example:entry': old_id}` 以保留旧键。只允许一对一关联。运行 `rosicodex preview` 后再用 `rosicodex reload`。预检包含本地图鉴与当前结构插件已提供的格式 1 和 2 数据。旧式模块在连接时单独导入。<br>
    Format 1 and 2 entries match manual records by structure key, dedicated loot table or detector. Set a top-level binding such as `bindings: {'example:entry': old_id}` to keep an old key when needed. Only one-to-one bindings are supported. Run `rosicodex preview` before `rosicodex reload`. Preview checks local entries and currently available format 1 and 2 data. Legacy modules are imported separately on connection.
-3. 重载失败会保留现有目录。启动校验失败时尝试读取 `journal-cache.yml` 或手写目录。缓存不保存个人进度。顶层 `scan-budget` 范围 0 至 96，0 关闭后台扫描。用 `rosicodex status` 查看扫描统计。该预算仅控制图鉴工作量。  
-   Failed reloads keep the active catalog. If validation fails at startup, the plugin tries `journal-cache.yml` or the manual catalog. The cache excludes player progress. The top-level `scan-budget` accepts 0–96. Zero disables background scans. Check scan statistics with `rosicodex status`. The budget applies only to journal scans.
+3. 重载失败会保留现有目录。启动校验失败时尝试读取 `system/cache/journal-cache.yml` 或手写目录。缓存不保存个人进度。顶层 `scan-budget` 范围 0 至 96，0 关闭后台扫描。用 `rosicodex status` 查看扫描统计。该预算仅控制图鉴工作量。<br>
+   Failed reloads keep the active catalog. If validation fails at startup, the plugin tries `system/cache/journal-cache.yml` or the manual catalog. The cache excludes player progress. The top-level `scan-budget` accepts 0–96. Zero disables background scans. Check scan statistics with `rosicodex status`. The budget applies only to journal scans.
 
 <a id="checks"></a>
 
 ## 维护与构建 / Maintenance and build
 
-- 备份 `plugins/RosiCodex/data/`。`progress.properties` 保存个人记录和冷却，`locations.txt` 保存位置。请勿将这些文件提交到公开仓库。  
-  Back up `plugins/RosiCodex/data/`. Personal progress and cooldowns live in `progress.properties`, and coordinates in `locations.txt`. Keep both out of public repositories.
+- 备份 `plugins/rosidis/public/`。`players/codex/progress.properties` 保存个人记录和冷却，`worlds/locations.txt` 保存位置。请勿将这些文件提交到公开仓库。<br>
+  Back up `plugins/rosidis/public/`. Personal progress and cooldowns live in `players/codex/progress.properties`, and coordinates in `worlds/locations.txt`. Keep both out of public repositories.
 - 若位置为空，确认当前维度、世界、结构 ID 与搜索设置。旧玩家的历史战绩无法从世界存档推算。  
   If lookup returns no results, check the dimension, world, structure ID and search settings. Past personal victories cannot be reconstructed from a world save.
-- 以 JDK 21 和 Maven 在项目根目录执行 `mvn clean verify`。产物为 `target/RosiCodex-0.6.0.jar`。使用离线回归测试，具体服务端分支仍需实测。<br>
-  With JDK 21 and Maven, run `mvn clean verify` at the repository root. The output is `target/RosiCodex-0.6.0.jar`. Run the offline regression suite and verify the result on your particular server build.
+- 以 JDK 21 和 Maven 在项目根目录执行 `mvn clean verify`。产物为 `target/RosiCodex-0.7.0.jar`。使用离线回归测试，具体服务端分支仍需实测。<br>
+  With JDK 21 and Maven, run `mvn clean verify` at the repository root. The output is `target/RosiCodex-0.7.0.jar`. Run the offline regression suite and verify the result on your particular server build.

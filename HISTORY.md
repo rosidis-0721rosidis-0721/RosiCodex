@@ -1,12 +1,12 @@
 # 可配置史册与残篇 / Configurable chronicle and fragments
 
-RosiCodex 0.5.2 · Minecraft Java 1.21.11 · Java 21
+RosiCodex 0.7.0 · Minecraft Java 1.21.11 · Java 21
 
 公开版新增史册目录、按到访解锁的章节、带遮挡的文稿及独立校验和重载。没有内置剧情，未创建配置文件时不会显示入口。 / The public release adds a chronicle menu, chapters unlocked by visits, redacted manuscripts, and independent validation and reload commands. No story is bundled; menu entries remain hidden until configuration files are supplied.
 
 ## 安装 / Setup
 
-在 `plugins/RosiCodex/` 中自行创建 UTF-8 文件。下方是字段示例，不是成品世界观。 / Create UTF-8 files in `plugins/RosiCodex/`. These are schema examples, not bundled lore.
+在 `plugins/rosidis/public/stories/` 中自行创建 UTF-8 文件。下方是字段示例，不是成品世界观。 / Create UTF-8 files in `plugins/rosidis/public/stories/`. These are schema examples, not bundled lore.
 
 ### history.yml
 

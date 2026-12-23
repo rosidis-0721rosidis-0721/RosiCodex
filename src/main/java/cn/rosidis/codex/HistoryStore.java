@@ -17,8 +17,12 @@ final class HistoryStore {
     private static final int MAX = 256 * 1024;
 
     HistoryStore(Path dir) {
+        this(dir, dir);
+    }
+
+    HistoryStore(Path dir, Path cache) {
         path = dir.resolve(FILE);
-        backup = dir.resolve("history-last-good.yml");
+        backup = cache.resolve("history-last-good.yml");
     }
 
     Chronicle get() {
@@ -41,7 +45,7 @@ final class HistoryStore {
     }
 
     private void backup(String text) throws IOException {
-        var tmp = Files.createTempFile(path.getParent(), ".history-", ".tmp");
+        var tmp = Files.createTempFile(backup.getParent(), ".history-", ".tmp");
         try {
             Files.writeString(tmp, text, StandardCharsets.UTF_8);
             try {

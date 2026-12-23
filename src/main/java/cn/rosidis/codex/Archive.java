@@ -84,9 +84,12 @@ final class Archive {
     private final AtomicBoolean changed = new AtomicBoolean(), geo = new AtomicBoolean();
 
     Archive(Path home) throws IOException {
-        Files.createDirectories(home);
-        data = home.resolve("progress.properties");
-        index = home.resolve("locations.txt");
+        this(home, home);
+    }
+
+    Archive(Path playerDir, Path worldDir) throws IOException {
+        data = Files.createDirectories(playerDir).resolve("progress.properties");
+        index = Files.createDirectories(worldDir).resolve("locations.txt");
         if (Files.exists(data)) {
             var p = new Properties();
             try (var r = Files.newBufferedReader(data)) {
